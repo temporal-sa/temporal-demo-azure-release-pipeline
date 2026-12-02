@@ -1,0 +1,6 @@
+node_modules
+lib
+dist
+package-lock.json
+*.history.json
+infra/.terraform

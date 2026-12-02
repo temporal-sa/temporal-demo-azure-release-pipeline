@@ -1,0 +1,6 @@
+# One term per line. Case-insensitive, whole-word match. Copy to .generic-terms (git-ignored).
+# Put customer names, participant names, internal domains and hostnames here.
+Example Customer Inc
+examplecustomer
+Jane Placeholder
+internal.example.com

@@ -1,0 +1,9 @@
+{
+  "name": "demo-service",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit"
+  }
+}
