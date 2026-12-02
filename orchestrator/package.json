@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "build": "tsc -p .",
-    "typecheck": "tsc -p . --noEmit"
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 --test-timeout=900000 test/*.test.ts"
   },
   "dependencies": {
     "@temporalio/activity": "1.27.0",
@@ -14,6 +15,7 @@
     "@temporalio/workflow": "1.27.0"
   },
   "devDependencies": {
-    "@temporalio/testing": "1.27.0"
+    "@temporalio/testing": "1.27.0",
+    "tsx": "^4.23.15"
   }
 }
