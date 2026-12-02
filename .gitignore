@@ -10,3 +10,4 @@ infra/.terraform/
 infra/*.tfstate*
 infra/terraform.tfvars
 .DS_Store
+infra/tfplan

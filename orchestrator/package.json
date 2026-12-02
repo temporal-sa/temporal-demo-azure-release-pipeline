@@ -8,6 +8,10 @@
     "test": "node --import tsx --test --test-concurrency=1 --test-timeout=900000 test/*.test.ts"
   },
   "dependencies": {
+    "@azure/arm-appcontainers": "4.0.0",
+    "@azure/arm-containerinstance": "10.0.0",
+    "@azure/container-registry": "1.1.2",
+    "@azure/identity": "4.14.1",
     "@temporalio/activity": "1.27.0",
     "@temporalio/client": "1.27.0",
     "@temporalio/common": "1.27.0",

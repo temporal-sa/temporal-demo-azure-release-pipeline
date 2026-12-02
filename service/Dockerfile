@@ -10,6 +10,10 @@ COPY service/src service/src
 RUN npx tsc -p service/tsconfig.build.json
 
 FROM node:22-alpine
+# The service needs only the node binary at runtime. Removing the bundled npm/npx/corepack drops
+# their dependency tree (the source of most scanner findings), and apk upgrade picks up OS fixes.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ARG COMMIT_SHA=unknown
 ENV NODE_ENV=production COMMIT_SHA=${COMMIT_SHA} PORT=8080
 WORKDIR /app
