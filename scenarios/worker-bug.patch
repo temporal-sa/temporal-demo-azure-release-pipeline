@@ -1,0 +1,15 @@
+diff --git a/orchestrator/src/activities/deploy.ts b/orchestrator/src/activities/deploy.ts
+index 6a3aefb..2284388 100644
+--- a/orchestrator/src/activities/deploy.ts
++++ b/orchestrator/src/activities/deploy.ts
+@@ -111,6 +111,10 @@ export function createDeployActivities(deps: DeployDeps): DeployActivities {
+         // Connection errors throw and are retried by the activity retry policy.
+         const res = await fetchFn(`${baseUrl}${check.path}`, { signal: AbortSignal.timeout(10_000) });
+         const body = await res.text();
++        // DEMO BUG: assumes every response carries a `message` field. None of them do, so this throws a
++        // TypeError and the activity retries until a fixed worker is running (the fix-forward beat).
++        const message = (JSON.parse(body) as { message: string }).message.trim();
++        if (message) log.info('Check response', { check: check.name, message });
+         const passed = check.expect(res.status, body);
+         results.push({
+           name: check.name,

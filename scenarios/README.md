@@ -1,6 +1,6 @@
 # Demo scenarios
 
-Each `*.patch` is a prepared change to `service/`. Open it as a PR with:
+Each `*.patch` except `worker-bug` is a prepared change to `service/`. Open it as a PR with:
 
 ```bash
 scripts/scenario.sh <name>           # open the PR
@@ -17,4 +17,12 @@ The PR titles and descriptions (`<name>.md`) read like ordinary changes, so the 
 | `bad-change`    | Passes unit tests, staging checks and approval. In production the `fast-cache` flag (set only on the prod app) makes `/health` fail, so the canary rolls back automatically. |
 | `worker-bug`    | Changes orchestrator code, not the service: injects a bug into the staging-check activity so the step keeps retrying until a fixed worker is deployed (fix forward).         |
 
-`scripts/verify-scenarios.sh` checks that each service patch still applies and behaves as described.
+`worker-bug` is applied to the running worker's code, not opened as a PR:
+
+```bash
+git apply scenarios/worker-bug.patch && scripts/worker.sh start      # buggy worker; merge a banner PR
+# ...the release keeps retrying at staging checks...
+git apply -R scenarios/worker-bug.patch && scripts/worker.sh start   # fixed worker; the release continues, no rebuild
+```
+
+`scripts/verify-scenarios.sh` checks that each patch still applies and behaves as described.

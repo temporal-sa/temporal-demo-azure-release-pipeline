@@ -37,7 +37,8 @@ export function createBuildActivities(deps: BuildDeps): BuildActivities {
   async function logTail(name: string): Promise<string> {
     try {
       const logs = await aci.containers.listLogs(rg, name, BUILD_CONTAINER, { tail: 40 });
-      return logs.content ?? '';
+      // eslint-disable-next-line no-control-regex
+      return (logs.content ?? '').replace(/\x1b\[[0-9;]*m/g, '');
     } catch {
       return '(logs unavailable)';
     }

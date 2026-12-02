@@ -38,11 +38,9 @@ async function main() {
     const ref = await env.run(acts.resolveDigest, { service: 'service', commitSha });
     console.log('image:', ref.imageRef);
   } catch (err) {
-    console.error(
-      'BUILD ERROR:',
-      err instanceof Error ? err.message : err,
-      (err as { details?: unknown }).details ?? '',
-    );
+    console.error('BUILD ERROR:', err instanceof Error ? err.message : err);
+    const details = (err as { details?: { logTail?: string }[] }).details;
+    if (details?.[0]?.logTail) process.stderr.write(`--- log tail ---\n${details[0].logTail}\n`);
     process.exitCode = 1;
   } finally {
     await env.run(acts.teardownBuildServer, { name });
