@@ -13,6 +13,11 @@ export interface BuildServerSpec {
 
 export const BUILD_CONTAINER = 'builder';
 
+/** The base image copy in the demo registry, kept fresh by scripts/mirror-base-image.sh. */
+export function baseImageMirror(cfg: AzureConfig): string {
+  return `${cfg.acrLoginServer}/mirror/node:22-alpine`;
+}
+
 /** kaniko's git context: `git://host/org/repo.git#<ref>#<commit>`. */
 export function gitContext(repoUrl: string, ref: string, commitSha: string): string {
   const withoutScheme = repoUrl.replace(/^https?:\/\//, '').replace(/\.git$/, '');
@@ -47,6 +52,7 @@ export function buildContainerGroup(
           `--dockerfile=${spec.service}/Dockerfile`,
           `--destination=${destination}`,
           `--build-arg=COMMIT_SHA=${spec.commitSha}`,
+          `--build-arg=NODE_IMAGE=${baseImageMirror(cfg)}`,
           '--snapshot-mode=redo',
           '--use-new-run',
         ],

@@ -1,5 +1,5 @@
 // Manual check of scan -> sign -> verify against a real image in ACR (task 4.2).
-// Usage: source scripts/env.sh && npx tsx orchestrator/scripts/try-supply-chain.ts <imageRef@sha256:...>
+// Usage: source scripts/env.sh && npx tsx orchestrator/scripts/try-supply-chain.ts <imageRef@sha256:...> [--verify-only]
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultAzureCredential } from '@azure/identity';
 import { loadAzureConfig } from '../src/azure/config';
@@ -21,6 +21,7 @@ async function step<T>(label: string, fn: () => Promise<T>): Promise<T | undefin
 
 async function main() {
   const imageRef = process.argv[2];
+  const verifyOnly = process.argv.includes('--verify-only');
   if (!imageRef) throw new Error('usage: try-supply-chain.ts <imageRef@sha256:...>');
   await assertToolsInstalled();
   const acts = createSupplyChainActivities({
@@ -28,8 +29,8 @@ async function main() {
     credential: new DefaultAzureCredential(),
   });
   const env = new MockActivityEnvironment();
-  await step('scan', () => env.run(acts.scanImage, { imageRef, severity: 'CRITICAL' }));
-  await step('sign', () => env.run(acts.signImage, { imageRef }));
+  if (!verifyOnly) await step('scan', () => env.run(acts.scanImage, { imageRef, severity: 'CRITICAL' }));
+  if (!verifyOnly) await step('sign', () => env.run(acts.signImage, { imageRef }));
   await step('verify', () => env.run(acts.verifyImage, { imageRef }));
 }
 
