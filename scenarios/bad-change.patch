@@ -1,0 +1,25 @@
+diff --git a/service/src/app.ts b/service/src/app.ts
+index aa02206..f2dad99 100644
+--- a/service/src/app.ts
++++ b/service/src/app.ts
+@@ -7,8 +7,19 @@ export interface HealthResult {
+   checks: Record<string, 'pass' | 'fail'>;
+ }
+ 
+-export function checkHealth(_config: ServiceConfig): HealthResult {
++/** In-memory response cache behind the fast-cache feature flag. */
++const responseCache = {
++  warmedAt: undefined as number | undefined,
++  ready(): boolean {
++    return this.warmedAt !== undefined;
++  },
++};
++
++export function checkHealth(config: ServiceConfig): HealthResult {
+   const checks: HealthResult['checks'] = { process: 'pass' };
++  if (config.featureFlags.has('fast-cache')) {
++    checks.cache = responseCache.ready() ? 'pass' : 'fail';
++  }
+   return { ok: Object.values(checks).every((c) => c === 'pass'), checks };
+ }
+ 

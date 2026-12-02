@@ -21,6 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: scripts/verify-scenarios.sh
       - name: Generic-content check
         env:
           GENERIC_TERMS: ${{ secrets.GENERIC_TERMS }}
