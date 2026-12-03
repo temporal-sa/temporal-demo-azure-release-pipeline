@@ -122,15 +122,6 @@ resource "azurerm_key_vault_certificate" "signing" {
   depends_on = [azurerm_key_vault_access_policy.operator]
 }
 
-resource "azurerm_key_vault_secret" "temporal_api_key" {
-  count            = var.temporal_api_key_version > 0 ? 1 : 0
-  name             = "temporal-api-key"
-  key_vault_id     = azurerm_key_vault.kv.id
-  value_wo         = var.temporal_api_key
-  value_wo_version = var.temporal_api_key_version
-  depends_on       = [azurerm_key_vault_access_policy.operator]
-}
-
 # --- Container Apps ----------------------------------------------------------------------------
 
 resource "azurerm_log_analytics_workspace" "logs" {

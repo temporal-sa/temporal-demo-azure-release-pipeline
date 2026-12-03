@@ -26,17 +26,3 @@ variable "placeholder_image" {
   type        = string
   default     = "mcr.microsoft.com/dotnet/samples:aspnetapp"
 }
-
-variable "temporal_api_key" {
-  description = "Temporal Cloud API key. Write-only: stored in Key Vault, never in Terraform state."
-  type        = string
-  default     = null
-  sensitive   = true
-  ephemeral   = true
-}
-
-variable "temporal_api_key_version" {
-  description = "Bump to rotate the Temporal API key secret; 0 means don't manage the secret yet."
-  type        = number
-  default     = 0
-}
