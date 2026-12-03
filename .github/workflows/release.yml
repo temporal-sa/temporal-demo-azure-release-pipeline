@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   start-release:
+    # Scenario reverts are marked [no release]: they only restore what production already runs.
+    if: ${{ !contains(github.event.head_commit.message, '[no release]') }}
     runs-on: release-demo
     steps:
       - uses: actions/checkout@v4

@@ -1,8 +1,13 @@
-diff --git a/service/src/banner.ts b/service/src/banner.ts
-index 75c281d..7079150 100644
---- a/service/src/banner.ts
-+++ b/service/src/banner.ts
-@@ -1,2 +1,2 @@
- // Edit this message in a PR to see a visible change reach production.
--export const BANNER = 'Hello from the release pipeline demo!';
-+export const BANNER: number = 'Hello from the release pipeline demo!';
+diff --git a/service/src/config.ts b/service/src/config.ts
+index 0f91f20..3754e6d 100644
+--- a/service/src/config.ts
++++ b/service/src/config.ts
+@@ -14,7 +14,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServiceConfig
+     throw new Error(`APP_ENV must be local, staging or prod (got "${appEnv}")`);
+   }
+   return {
+-    port: Number(env.PORT ?? 8080),
++    port: parseInt(env.PORT ?? 8080, 10),
+     appEnv,
+     commitSha: env.COMMIT_SHA ?? 'unknown',
+     featureFlags: new Set(
