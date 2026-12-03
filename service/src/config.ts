@@ -14,7 +14,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServiceConfig 
     throw new Error(`APP_ENV must be local, staging or prod (got "${appEnv}")`);
   }
   return {
-    port: Number(env.PORT ?? 8080),
+    port: parseInt(env.PORT ?? 8080, 10),
     appEnv,
     commitSha: env.COMMIT_SHA ?? 'unknown',
     featureFlags: new Set(
