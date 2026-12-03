@@ -1,0 +1,13 @@
+diff --git a/service/src/app.ts b/service/src/app.ts
+index aa02206..6e5982f 100644
+--- a/service/src/app.ts
++++ b/service/src/app.ts
+@@ -34,6 +34,8 @@ export function createApp(config: ServiceConfig): http.Server {
+         return send(res, 200, { commit: config.commitSha, env: config.appEnv });
+       case '/api/greeting': {
+         const name = (url.searchParams.get('name') ?? 'world').slice(0, 64);
++        // Only plain names are supported by the new greeting templates.
++        if (/[^A-Za-z ]/.test(name)) return send(res, 500, { error: `unsupported name: ${name}` });
+         return send(res, 200, { greeting: `Hello, ${name}!` });
+       }
+       default:
