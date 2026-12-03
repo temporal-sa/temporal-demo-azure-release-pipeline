@@ -219,9 +219,12 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
       const { revisionName } = await quick.deployStaging({ imageRef, revisionSuffix: sha });
       const ready = await waits.awaitRevisionReady({ app: 'staging', revisionName });
       state.staging.url = ready.appUrl;
+      // Check the new revision directly: right after it's ready, the app URL can still route to the
+      // previous revision for a few seconds.
+      state.staging.revisionUrl = `https://${ready.revisionFqdn}`;
     });
     await stage('staging-checks', async () => {
-      const results = await waits.runChecks({ baseUrl: state.staging.url! });
+      const results = await waits.runChecks({ baseUrl: state.staging.revisionUrl! });
       state.staging.checks = results;
       const failed = results.filter((r) => !r.passed);
       if (failed.length > 0) {
