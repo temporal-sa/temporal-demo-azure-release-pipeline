@@ -2,7 +2,12 @@
 //   npx tsx orchestrator/src/start-release.ts --sha <commit> --author <login> [--profile stage] [--git-ref refs/heads/main]
 // The workflow ID is derived from the commit, so a second start for the same commit is refused
 // and the existing release is reported instead.
-import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
+import {
+  Client,
+  Connection,
+  WorkflowExecutionAlreadyStartedError,
+  WorkflowIdReusePolicy,
+} from '@temporalio/client';
 import { parseArgs } from 'node:util';
 import { temporalSettings } from './connection';
 import {
@@ -17,6 +22,36 @@ import {
 } from './shared';
 
 const DEFAULT_REPO_URL = 'https://github.com/temporal-sa/temporal-demo-azure-release-pipeline';
+
+export type StartResult =
+  { started: true; workflowId: string } | { started: false; workflowId: string; status: string };
+
+/**
+ * Start the release for one commit, at most once ever: REJECT_DUPLICATE refuses a second start
+ * even after the first release has finished, so re-running the trigger job is safe.
+ */
+export async function startRelease(client: Client, input: ReleaseInput): Promise<StartResult> {
+  const workflowId = releaseWorkflowId(input.service, input.commitSha);
+  try {
+    await client.workflow.start('releasePipeline', {
+      taskQueue: TASK_QUEUE,
+      workflowId,
+      workflowIdReusePolicy: WorkflowIdReusePolicy.REJECT_DUPLICATE,
+      args: [input],
+      typedSearchAttributes: [
+        { key: SA_SERVICE, value: input.service },
+        { key: SA_COMMIT, value: input.commitSha },
+        { key: SA_STAGE, value: 'build' },
+        { key: SA_AWAITING_APPROVAL, value: false },
+      ],
+    });
+    return { started: true, workflowId };
+  } catch (err) {
+    if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
+    const existing = await client.workflow.getHandle(workflowId).describe();
+    return { started: false, workflowId, status: existing.status.name };
+  }
+}
 
 async function main() {
   const { values } = parseArgs({
@@ -39,39 +74,23 @@ async function main() {
     author: values.author,
     config: values.profile === 'stage' ? STAGE_PROFILE : undefined,
   };
-  const workflowId = releaseWorkflowId(input.service, input.commitSha);
-
   const t = temporalSettings();
   const connection = await Connection.connect({ address: t.address, tls: t.tls, apiKey: t.apiKey });
   const client = new Client({ connection, namespace: t.namespace });
   try {
-    await client.workflow.start('releasePipeline', {
-      taskQueue: TASK_QUEUE,
-      workflowId,
-      args: [input],
-      typedSearchAttributes: [
-        { key: SA_SERVICE, value: input.service },
-        { key: SA_COMMIT, value: input.commitSha },
-        { key: SA_STAGE, value: 'build' },
-        { key: SA_AWAITING_APPROVAL, value: false },
-      ],
-    });
-    console.log(`Started release ${workflowId} (profile: ${values.profile})`);
-  } catch (err) {
-    if (err instanceof WorkflowExecutionAlreadyStartedError) {
-      const existing = await client.workflow.getHandle(workflowId).describe();
-      console.log(
-        `Release ${workflowId} already exists (status: ${existing.status.name}); not starting another.`,
-      );
-    } else {
-      throw err;
-    }
+    const r = await startRelease(client, input);
+    console.log(
+      r.started
+        ? `Started release ${r.workflowId} (profile: ${values.profile})`
+        : `Release ${r.workflowId} already exists (status: ${r.status}); not starting another.`,
+    );
   } finally {
     await connection.close();
   }
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+if (require.main === module)
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });

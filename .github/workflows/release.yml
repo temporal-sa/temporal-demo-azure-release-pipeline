@@ -31,8 +31,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           author="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[0].user.login // empty')"
-          echo "login=${author:-$GITHUB_ACTOR}" >> "$GITHUB_OUTPUT"
-          echo "Release author: ${author:-$GITHUB_ACTOR} ${author:+(PR author)}${author:-(pusher; no PR found)}"
+          if [ -n "$author" ]; then source="PR author"; else author="$GITHUB_ACTOR"; source="pusher; no PR found"; fi
+          echo "login=$author" >> "$GITHUB_OUTPUT"
+          echo "Release author: $author ($source)"
       - name: Start release
         env:
           RELEASE_PROFILE: ${{ vars.RELEASE_PROFILE || 'stage' }}
