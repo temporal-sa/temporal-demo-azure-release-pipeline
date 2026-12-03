@@ -1,11 +1,17 @@
 # Demo scenarios
 
-Each `*.patch` except `worker-bug` is a prepared change to `service/`. Open it as a PR with:
+Each scenario is a PR against `main`. `banner` is generated (a new message each run); the failure scenarios are
+prepared patches (`<name>.patch`) to `service/`. Open one with:
 
 ```bash
 scripts/scenario.sh <name>           # open the PR
 scripts/scenario.sh <name> --merge   # open and merge it, which starts a release
+scripts/scenario.sh revert <name>    # after a failure beat: revert it on main, without starting a release
 ```
+
+A merged failure scenario leaves `main` broken, so every later release would fail too. Revert it after the beat. The
+revert PR is titled `... [no release]`, and the release job skips commits with that marker, because production never
+kept the change.
 
 The PR titles and descriptions (`<name>.md`) read like ordinary changes, so the room sees a normal PR.
 

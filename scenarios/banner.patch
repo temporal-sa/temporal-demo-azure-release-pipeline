@@ -1,8 +1,0 @@
-diff --git a/service/src/banner.ts b/service/src/banner.ts
-index 75c281d..6e42f4b 100644
---- a/service/src/banner.ts
-+++ b/service/src/banner.ts
-@@ -1,2 +1,2 @@
- // Edit this message in a PR to see a visible change reach production.
--export const BANNER = 'Hello from the release pipeline demo!';
-+export const BANNER = 'Hello from a freshly merged PR!';

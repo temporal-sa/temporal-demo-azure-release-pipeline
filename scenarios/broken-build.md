@@ -1,3 +1,3 @@
-# title: Type the banner constant
+# title: Parse PORT with parseInt
 
-Adds a type annotation to the banner constant.
+Use `parseInt` for the `PORT` environment variable, which is the more conventional way to read an integer setting.
