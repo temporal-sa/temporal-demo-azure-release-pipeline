@@ -115,3 +115,11 @@ export async function getContainerGroup(
 export function isNotFound(err: unknown): boolean {
   return (err as { statusCode?: number })?.statusCode === 404;
 }
+
+/** The first line of a build log that names an error (e.g. the compiler's), for failure messages. */
+export function firstErrorLine(log: string): string | undefined {
+  return log
+    .split('\n')
+    .map((l) => l.trim())
+    .find((l) => /\berror\b/i.test(l));
+}
