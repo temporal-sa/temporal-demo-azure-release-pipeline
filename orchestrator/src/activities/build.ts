@@ -11,6 +11,7 @@ import {
   BUILD_CONTAINER,
   buildContainerGroup,
   buildStateOf,
+  firstErrorLine,
   getContainerGroup,
   isNotFound,
 } from '../azure/build-server';
@@ -73,7 +74,7 @@ export function createBuildActivities(deps: BuildDeps): BuildActivities {
         if (state.phase === 'failed') {
           const tail = await logTail(name);
           throw ApplicationFailure.nonRetryable(
-            `Build failed (exit ${state.exitCode ?? 'n/a'}): ${state.detail}`,
+            `Build failed (exit ${state.exitCode ?? 'n/a'}): ${firstErrorLine(tail) ?? state.detail}`,
             ErrorTypes.BuildFailed,
             { logTail: tail },
           );

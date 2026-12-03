@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ContainerGroup } from '@azure/arm-containerinstance';
-import { buildContainerGroup, buildStateOf, gitContext, BUILD_CONTAINER } from '../src/azure/build-server';
+import {
+  buildContainerGroup,
+  buildStateOf,
+  firstErrorLine,
+  gitContext,
+  BUILD_CONTAINER,
+} from '../src/azure/build-server';
 import { dockerConfigJson, ACR_TOKEN_USERNAME } from '../src/azure/registry';
 import type { AzureConfig } from '../src/azure/config';
 
@@ -71,4 +77,14 @@ test('build state mapping', () => {
   const failed = buildStateOf(group({}, { state: 'Terminated', exitCode: 1, detailStatus: 'Error' }));
   assert.deepEqual(failed, { phase: 'failed', exitCode: 1, detail: 'Error' });
   assert.equal(buildStateOf(group({ provisioningState: 'Failed' })).phase, 'failed');
+});
+
+test('first error line picks the compiler error over the builder summary', () => {
+  const log = [
+    'INFO[0005] RUN npx tsc -p service/tsconfig.build.json',
+    "service/src/config.ts(17,20): error TS2345: Argument of type 'string | 8080' is not assignable.",
+    'error building image: error building stage: failed to execute command',
+  ].join('\n');
+  assert.match(firstErrorLine(log)!, /^service\/src\/config\.ts\(17,20\): error TS2345/);
+  assert.equal(firstErrorLine('INFO all good'), undefined);
 });
