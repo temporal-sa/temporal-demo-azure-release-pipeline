@@ -104,6 +104,22 @@ async function failureOf(handle: WorkflowHandle): Promise<WorkflowFailedError> {
 const DEPLOY_ACTIVITIES = ['deployStaging', 'createProdRevision', 'setTraffic'];
 
 describe('happy path', () => {
+  it('runs staging checks against the new revision, not the shared app URL', async () => {
+    const calls: Call[] = [];
+    const r = newRelease();
+    const worker = await makeWorker(r.taskQueue, fakeActivities(calls));
+    await worker.runUntil(async () => {
+      const handle = await start(r);
+      await approveWhenWaiting(handle);
+      await handle.result();
+    });
+    // The fakes name the staging revision staging--<sha7> and give it <revision>.apps.example.
+    const checks = calls.find((c) => c.name === 'runChecks')!;
+    assert.deepEqual(checks.args, {
+      baseUrl: `https://staging--${r.input.commitSha.slice(0, 7)}.apps.example`,
+    });
+  });
+
   it('runs every stage in order and rolls out 10/50/100', async () => {
     const calls: Call[] = [];
     const r = newRelease();

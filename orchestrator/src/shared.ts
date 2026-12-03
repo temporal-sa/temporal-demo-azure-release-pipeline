@@ -129,7 +129,7 @@ export interface ReleaseState {
   imageRef?: string;
   digest?: string;
   scanSummary?: string;
-  staging: { url?: string; checks?: CheckResult[] };
+  staging: { url?: string; revisionUrl?: string; checks?: CheckResult[] };
   approval: ApprovalState;
   prod: ProdState;
   outcome?: ReleaseOutcome;
