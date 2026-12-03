@@ -119,6 +119,7 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
       state.approval.reviewer = d.reviewer;
       state.approval.decision = d.decision;
       state.approval.reason = d.reason;
+      state.approval.awaiting = false;
       return state.approval;
     },
     {
