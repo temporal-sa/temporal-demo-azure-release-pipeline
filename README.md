@@ -8,7 +8,8 @@ A Temporal demo that takes a pull request from merge to production on Azure Cont
 - a lightweight human approval gate waits (for hours or days if needed)
 - production rolls out progressively (10% → 50% → 100%) with automatic rollback on failed health checks
 
-Workers run on the presenter's machine, using the presenter's Azure login, and connect to Temporal Cloud. Every long-lived Azure
+The Temporal server (local dev server), the worker and the release trigger (a self-hosted Actions runner) run on the
+presenter's machine, using the presenter's Azure login. Every long-lived Azure
 resource is managed by Terraform (`infra/`). Every short-lived one (build servers, Container App revisions, traffic
 splits) is created and removed by the release workflow.
 
@@ -48,7 +49,7 @@ All `@temporalio/*` packages are pinned to exactly `1.27.0`.
 ## Azure setup
 
 Needs an Azure subscription where you have **Contributor**. No role assignments are created, so you don't need Owner.
-Everything runs in `westus2`, the closest Azure region to Temporal Cloud `aws-us-west-2`.
+Everything runs in `westus2`.
 
 ```bash
 az login
@@ -60,12 +61,7 @@ scripts/setup-notation.sh        # trust the signing certificate on this machine
 ```
 
 Terraform state is local and git-ignored (`infra/terraform.tfstate`). It holds the apps' pull-only registry token, so
-treat it as a secret. The Temporal API key is written to Key Vault as a write-only value and is never stored in state:
-
-```bash
-read -rs TF_VAR_temporal_api_key && export TF_VAR_temporal_api_key
-terraform -chdir=infra apply -var temporal_api_key_version=1   # bump the version to rotate
-```
+treat it as a secret.
 
 Tear everything down with `terraform -chdir=infra destroy`. This also removes any build server a release left behind.
 
@@ -80,12 +76,36 @@ The worker shells out to the supply-chain tools, and refuses to start if they ar
 | Notation Azure Key Vault plugin | 1.2.1          | `notation plugin install --url https://github.com/Azure/notation-azure-kv/releases/download/v1.2.1/notation-azure-kv_1.2.1_darwin_arm64.tar.gz --sha256sum bf6e07fdf309c194c99870c8a2a326fa14f9f7572fcf61948d1fcb3249ab3285` |
 | Notation trust policy           | n/a            | `scripts/setup-notation.sh` (replaces this machine's notation trust policy)                                                                                                                                                  |
 
-Then run the worker:
+## Running it
+
+Three foreground processes, one terminal each:
 
 ```bash
-cp .env.example .env          # set TEMPORAL_NAMESPACE and TEMPORAL_ADDRESS
-scripts/worker.sh start       # Ctrl-C (or scripts/worker.sh stop) kills it
+scripts/temporal.sh start     # local Temporal server; Web UI at http://localhost:8233
+scripts/worker.sh start       # the release worker; Ctrl-C (or scripts/worker.sh stop) kills it
+scripts/runner.sh start       # the self-hosted Actions runner that starts a release per merge
 ```
+
+Register the runner once with `scripts/runner.sh setup` (needs `gh auth login` with admin on the repo). Because the
+repo is public, run the runner only while presenting or rehearsing, and keep the repo setting that requires approval
+before workflows run for outside contributors' PRs. The release job only runs on pushes to `main`.
+
+To start a release by hand (the same script the runner uses):
+
+```bash
+npx tsx orchestrator/src/start-release.ts --sha <full-commit-sha> --author <github-login> --profile stage
+```
+
+Approve or reject a release waiting at the gate:
+
+```bash
+temporal workflow list --query 'AwaitingApproval = true'
+temporal workflow query -w <workflow-id> --name releaseState
+temporal workflow update execute -w <workflow-id> --name approveRelease \
+  --input '{"reviewer":"<login>","decision":"approve","reason":"looks good"}'
+```
+
+The validator refuses approval by the change's author, so that call returns an error and the release keeps waiting.
 
 ### Checking the Azure activities by hand
 
