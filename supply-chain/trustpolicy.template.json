@@ -1,0 +1,12 @@
+{
+  "version": "1.0",
+  "trustPolicies": [
+    {
+      "name": "release-pipeline",
+      "registryScopes": ["${ACR_LOGIN_SERVER}/${SERVICE_REPOSITORY}"],
+      "signatureVerification": { "level": "strict" },
+      "trustStores": ["ca:release-pipeline"],
+      "trustedIdentities": ["x509.subject: ${SIGNING_CERT_SUBJECT}"]
+    }
+  ]
+}
