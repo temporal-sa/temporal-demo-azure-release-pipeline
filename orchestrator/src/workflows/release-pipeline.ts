@@ -10,7 +10,7 @@ import {
   upsertSearchAttributes,
   workflowInfo,
 } from '@temporalio/workflow';
-import type { Duration } from '@temporalio/common';
+import type { Duration, SearchAttributeUpdatePair } from '@temporalio/common';
 import { msToNumber } from '@temporalio/common/lib/time';
 import type { ReleaseActivities } from '../activities/contract';
 import {
@@ -109,27 +109,48 @@ class Release {
   }
 
   async run(): Promise<ReleaseResult> {
-    upsertSearchAttributes([
-      { key: SA_SERVICE, value: this.input.service },
-      { key: SA_COMMIT, value: this.input.commitSha },
-      { key: SA_STAGE, value: 'build' },
-      { key: SA_AWAITING_APPROVAL, value: false },
-    ]);
-
+    this.initSearchAttributes();
     try {
-      const imageRef = await this.build();
-      await this.supplyChain(imageRef);
-      await this.staging(imageRef);
+      const imageRef = await this.buildImage();
+      await this.checkAndSignImage(imageRef);
+      await this.deployAndCheckStaging(imageRef);
 
-      const approval = await this.approval();
+      const approval = await this.awaitApproval();
       if (approval !== 'approved') return this.finishWithoutApproval(approval);
 
-      await this.stage('verify-prod', () => activities.verifyImage({ imageRef }));
-      await this.stage('prod-rollout', () => this.rollOutToProd(imageRef));
+      await this.verifyAndRollOutToProd(imageRef);
       return this.finish({ status: 'succeeded' });
     } catch (err) {
-      throw this.fail(err);
+      throw this.recordFailure(err);
     }
+  }
+
+  // --- Search attributes ----------------------------------------------------------------------------
+
+  private initSearchAttributes(): void {
+    this.setSearchAttributes({
+      service: this.input.service,
+      commit: this.input.commitSha,
+      stage: 'build',
+      awaitingApproval: false,
+    });
+  }
+
+  /** Updates only the search attributes given; the others keep their values. */
+  private setSearchAttributes(fields: {
+    service?: string;
+    commit?: string;
+    stage?: string;
+    awaitingApproval?: boolean;
+  }): void {
+    const updates: SearchAttributeUpdatePair[] = [];
+    if (fields.service !== undefined) updates.push({ key: SA_SERVICE, value: fields.service });
+    if (fields.commit !== undefined) updates.push({ key: SA_COMMIT, value: fields.commit });
+    if (fields.stage !== undefined) updates.push({ key: SA_STAGE, value: fields.stage });
+    if (fields.awaitingApproval !== undefined) {
+      updates.push({ key: SA_AWAITING_APPROVAL, value: fields.awaitingApproval });
+    }
+    upsertSearchAttributes(updates);
   }
 
   // --- Handlers -------------------------------------------------------------------------------------
@@ -168,11 +189,11 @@ class Release {
   // --- Stage bookkeeping ----------------------------------------------------------------------------
 
   /** Runs one stage, recording its status and timings and updating the stage search attribute. */
-  private async stage<T>(name: StageName, fn: () => Promise<T>): Promise<T> {
+  private async runStage<T>(name: StageName, fn: () => Promise<T>): Promise<T> {
     const { state } = this;
     state.stage = name;
     state.stages[name] = { status: 'running', startedAt: nowIso() };
-    upsertSearchAttributes([{ key: SA_STAGE, value: name }]);
+    this.setSearchAttributes({ stage: name });
     try {
       const result = await fn();
       state.stages[name] = { ...state.stages[name], status: 'succeeded', endedAt: nowIso() };
@@ -194,15 +215,12 @@ class Release {
     state.outcome = outcome;
     state.stage = 'done';
     for (const s of STAGES) if (state.stages[s].status === 'pending') state.stages[s].status = 'skipped';
-    upsertSearchAttributes([
-      { key: SA_STAGE, value: outcome.status },
-      { key: SA_AWAITING_APPROVAL, value: false },
-    ]);
+    this.setSearchAttributes({ stage: outcome.status, awaitingApproval: false });
     return { outcome, imageRef: state.imageRef, prodRevision: state.prod.newRevision };
   }
 
   /** Records a cancelled or failed release and returns the error the workflow should throw. */
-  private fail(err: unknown): unknown {
+  private recordFailure(err: unknown): unknown {
     const failedStage = this.state.stage === 'done' ? undefined : this.state.stage;
     if (isCancellation(err)) {
       this.finish({ status: 'cancelled', stage: failedStage, reason: 'Release cancelled' });
@@ -222,13 +240,13 @@ class Release {
   // --- 1. Build -------------------------------------------------------------------------------------
 
   /** Builds on an ephemeral server, which is always torn down as soon as the build ends. */
-  private async build(): Promise<string> {
+  private async buildImage(): Promise<string> {
     const { input, state } = this;
     const serverName = buildServerName(input.service, input.commitSha);
     state.build = { state: 'provisioning', serverName, startedAt: nowIso() };
     // Bounds the whole build, including new attempts after a lost worker; enforced by awaitBuild.
     const buildDeadline = new Date(Date.now() + this.config.buildTimeoutSeconds * 1000).toISOString();
-    await this.stage('build', async () => {
+    await this.runStage('build', async () => {
       try {
         await activities.createBuildServer({
           name: serverName,
@@ -256,20 +274,20 @@ class Release {
   // --- 2. Supply chain ------------------------------------------------------------------------------
 
   /** Vulnerability gate, sign, and verify before staging. */
-  private async supplyChain(imageRef: string): Promise<void> {
-    await this.stage('scan', async () => {
+  private async checkAndSignImage(imageRef: string): Promise<void> {
+    await this.runStage('scan', async () => {
       const { summary } = await activities.scanImage({ imageRef, severity: this.config.scanSeverity });
       this.state.scanSummary = summary;
     });
-    await this.stage('sign', () => activities.signImage({ imageRef }));
-    await this.stage('verify-staging', () => activities.verifyImage({ imageRef }));
+    await this.runStage('sign', () => activities.signImage({ imageRef }));
+    await this.runStage('verify-staging', () => activities.verifyImage({ imageRef }));
   }
 
   // --- 3. Staging -----------------------------------------------------------------------------------
 
-  private async staging(imageRef: string): Promise<void> {
+  private async deployAndCheckStaging(imageRef: string): Promise<void> {
     const { staging } = this.state;
-    await this.stage('staging-deploy', async () => {
+    await this.runStage('staging-deploy', async () => {
       const { revisionName } = await activities.deployStaging({ imageRef, revisionSuffix: this.sha });
       const ready = await activities.awaitRevisionReady({ app: 'staging', revisionName });
       staging.url = ready.appUrl;
@@ -277,7 +295,7 @@ class Release {
       // previous revision for a few seconds.
       staging.revisionUrl = `https://${ready.revisionFqdn}`;
     });
-    await this.stage('staging-checks', async () => {
+    await this.runStage('staging-checks', async () => {
       const results = await activities.runChecks({ baseUrl: staging.revisionUrl! });
       staging.checks = results;
       const failed = results.filter((r) => !r.passed);
@@ -293,15 +311,15 @@ class Release {
   // --- 4. Approval ----------------------------------------------------------------------------------
 
   /** A durable wait for a decision, cheap for hours or days. */
-  private async approval(): Promise<ApprovalResult> {
+  private async awaitApproval(): Promise<ApprovalResult> {
     const { state } = this;
-    const result = await this.stage('approval', async (): Promise<ApprovalResult> => {
+    const result = await this.runStage('approval', async (): Promise<ApprovalResult> => {
       const timeoutMs = msToNumber(this.config.approvalTimeout as Duration);
       state.approval = { awaiting: true, deadline: new Date(Date.now() + timeoutMs).toISOString() };
-      upsertSearchAttributes([{ key: SA_AWAITING_APPROVAL, value: true }]);
+      this.setSearchAttributes({ awaitingApproval: true });
       const decided = await condition(() => this.decision !== undefined, timeoutMs);
       state.approval.awaiting = false;
-      upsertSearchAttributes([{ key: SA_AWAITING_APPROVAL, value: false }]);
+      this.setSearchAttributes({ awaitingApproval: false });
       if (!decided) return 'expired';
       return this.decision!.decision === 'approve' ? 'approved' : 'rejected';
     });
@@ -325,6 +343,12 @@ class Release {
   }
 
   // --- 5. Production --------------------------------------------------------------------------------
+
+  /** Verifies the image again, then rolls it out progressively. */
+  private async verifyAndRollOutToProd(imageRef: string): Promise<void> {
+    await this.runStage('verify-prod', () => activities.verifyImage({ imageRef }));
+    await this.runStage('prod-rollout', () => this.rollOutToProd(imageRef));
+  }
 
   /** Progressive rollout with health watches; any failure rolls back to the previous revision. */
   private async rollOutToProd(imageRef: string): Promise<void> {
