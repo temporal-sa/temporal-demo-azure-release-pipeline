@@ -24,14 +24,15 @@ async function main() {
   const verifyOnly = process.argv.includes('--verify-only');
   if (!imageRef) throw new Error('usage: try-supply-chain.ts <imageRef@sha256:...>');
   await assertToolsInstalled();
-  const acts = createSupplyChainActivities({
+  const activities = createSupplyChainActivities({
     cfg: loadAzureConfig(),
     credential: new DefaultAzureCredential(),
   });
   const env = new MockActivityEnvironment();
-  if (!verifyOnly) await step('scan', () => env.run(acts.scanImage, { imageRef, severity: 'CRITICAL' }));
-  if (!verifyOnly) await step('sign', () => env.run(acts.signImage, { imageRef }));
-  await step('verify', () => env.run(acts.verifyImage, { imageRef }));
+  if (!verifyOnly)
+    await step('scan', () => env.run(activities.scanImage, { imageRef, severity: 'CRITICAL' }));
+  if (!verifyOnly) await step('sign', () => env.run(activities.signImage, { imageRef }));
+  await step('verify', () => env.run(activities.verifyImage, { imageRef }));
 }
 
 main().catch((e) => {

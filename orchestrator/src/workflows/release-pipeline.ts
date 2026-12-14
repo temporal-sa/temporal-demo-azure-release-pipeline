@@ -40,7 +40,7 @@ const retry = { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '
 // One set of options for every activity. Every activity heartbeats (the worker wraps them, see
 // activities/heartbeat.ts), so a lost worker is noticed within ~30s whatever step it was running.
 // The slowest steps (build, revision rollout) take a few minutes; 15 minutes is a generous ceiling.
-const acts = proxyActivities<ReleaseActivities>({
+const activities = proxyActivities<ReleaseActivities>({
   startToCloseTimeout: '15 minutes',
   heartbeatTimeout: '30 seconds',
   retry,
@@ -164,7 +164,7 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
     const buildDeadline = new Date(Date.now() + config.buildTimeoutSeconds * 1000).toISOString();
     await stage('build', async () => {
       try {
-        await acts.createBuildServer({
+        await activities.createBuildServer({
           name: serverName,
           releaseId: state.releaseId,
           service: input.service,
@@ -172,8 +172,8 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
           repoUrl: input.repoUrl,
         });
         state.build.state = 'building';
-        await acts.awaitBuild({ name: serverName, deadline: buildDeadline });
-        const image = await acts.resolveDigest({ service: input.service, commitSha: input.commitSha });
+        await activities.awaitBuild({ name: serverName, deadline: buildDeadline });
+        const image = await activities.resolveDigest({ service: input.service, commitSha: input.commitSha });
         state.imageRef = image.imageRef;
         state.digest = image.digest;
         state.build.state = 'finished';
@@ -181,30 +181,30 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
         state.build.state = 'failed';
         throw err;
       } finally {
-        await CancellationScope.nonCancellable(() => acts.teardownBuildServer({ name: serverName }));
+        await CancellationScope.nonCancellable(() => activities.teardownBuildServer({ name: serverName }));
       }
     });
     const imageRef = state.imageRef!;
 
     // 2. Supply chain: vulnerability gate, sign, verify before staging.
     await stage('scan', async () => {
-      const { summary } = await acts.scanImage({ imageRef, severity: config.scanSeverity });
+      const { summary } = await activities.scanImage({ imageRef, severity: config.scanSeverity });
       state.scanSummary = summary;
     });
-    await stage('sign', () => acts.signImage({ imageRef }));
-    await stage('verify-staging', () => acts.verifyImage({ imageRef }));
+    await stage('sign', () => activities.signImage({ imageRef }));
+    await stage('verify-staging', () => activities.verifyImage({ imageRef }));
 
     // 3. Staging.
     await stage('staging-deploy', async () => {
-      const { revisionName } = await acts.deployStaging({ imageRef, revisionSuffix: sha });
-      const ready = await acts.awaitRevisionReady({ app: 'staging', revisionName });
+      const { revisionName } = await activities.deployStaging({ imageRef, revisionSuffix: sha });
+      const ready = await activities.awaitRevisionReady({ app: 'staging', revisionName });
       state.staging.url = ready.appUrl;
       // Check the new revision directly: right after it's ready, the app URL can still route to the
       // previous revision for a few seconds.
       state.staging.revisionUrl = `https://${ready.revisionFqdn}`;
     });
     await stage('staging-checks', async () => {
-      const results = await acts.runChecks({ baseUrl: state.staging.revisionUrl! });
+      const results = await activities.runChecks({ baseUrl: state.staging.revisionUrl! });
       state.staging.checks = results;
       const failed = results.filter((r) => !r.passed);
       if (failed.length > 0) {
@@ -241,7 +241,7 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
     state.stages.approval.detail = `approved by ${decision!.reviewer}`;
 
     // 5. Verify again, then roll out progressively with automatic rollback.
-    await stage('verify-prod', () => acts.verifyImage({ imageRef }));
+    await stage('verify-prod', () => activities.verifyImage({ imageRef }));
     await stage('prod-rollout', () => rollOutToProd(imageRef));
 
     return finish({ status: 'succeeded' });
@@ -263,26 +263,26 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
   }
 
   async function rollOutToProd(imageRef: string): Promise<void> {
-    const previous = await acts.getActiveProdRevision();
+    const previous = await activities.getActiveProdRevision();
     state.prod.previousRevision = previous?.revisionName;
 
     try {
-      const { revisionName } = await acts.createProdRevision({ imageRef, revisionSuffix: sha });
+      const { revisionName } = await activities.createProdRevision({ imageRef, revisionSuffix: sha });
       state.prod.newRevision = revisionName;
-      const ready = await acts.awaitRevisionReady({ app: 'prod', revisionName });
+      const ready = await activities.awaitRevisionReady({ app: 'prod', revisionName });
       state.prod.newRevisionFqdn = ready.revisionFqdn;
       state.prod.url = ready.appUrl;
 
       if (!previous) {
         // First release: nothing to shift from. Check health before sending it all the traffic.
         await watchHealth(revisionName, ready.revisionFqdn, config.healthCheckIntervalSeconds * 3);
-        await acts.setTraffic({ weights: [{ revisionName, weight: 100 }] });
+        await activities.setTraffic({ weights: [{ revisionName, weight: 100 }] });
         state.prod.weight = 100;
         return;
       }
 
       for (const weight of config.trafficWeights) {
-        await acts.setTraffic({
+        await activities.setTraffic({
           weights: [
             { revisionName, weight },
             { revisionName: previous.revisionName, weight: 100 - weight },
@@ -291,7 +291,7 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
         state.prod.weight = weight;
         if (weight < 100) await watchHealth(revisionName, ready.revisionFqdn, config.watchWindowSeconds);
       }
-      await acts.deactivateRevision({ revisionName: previous.revisionName });
+      await activities.deactivateRevision({ revisionName: previous.revisionName });
     } catch (err) {
       await CancellationScope.nonCancellable(() => rollback(previous?.revisionName));
       throw err;
@@ -300,7 +300,7 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
 
   async function watchHealth(revisionName: string, fqdn: string, windowSeconds: number): Promise<void> {
     state.prod.watchEndsAt = new Date(Date.now() + windowSeconds * 1000).toISOString();
-    const result = await acts.watchHealth({
+    const result = await activities.watchHealth({
       revisionFqdn: fqdn,
       windowSeconds,
       intervalSeconds: config.healthCheckIntervalSeconds,
@@ -319,10 +319,10 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
     const newRevision = state.prod.newRevision;
     state.prod.watchEndsAt = undefined;
     if (previousRevision) {
-      await acts.setTraffic({ weights: [{ revisionName: previousRevision, weight: 100 }] });
+      await activities.setTraffic({ weights: [{ revisionName: previousRevision, weight: 100 }] });
     }
     state.prod.weight = 0;
-    if (newRevision) await acts.deactivateRevision({ revisionName: newRevision });
+    if (newRevision) await activities.deactivateRevision({ revisionName: newRevision });
     state.stages['prod-rollout'].status = 'rolled-back';
   }
 }

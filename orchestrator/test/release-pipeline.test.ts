@@ -303,14 +303,14 @@ describe('ephemeral build', () => {
     const calls: Call[] = [];
     const r = newRelease();
     let buildMayFinish = false;
-    const acts = fakeActivities(calls, {
+    const activities = fakeActivities(calls, {
       awaitBuild: async () => {
         if (!buildMayFinish) return hangUntilCancelled();
         return { logTail: 'ok' };
       },
     });
 
-    const workerA = await makeWorker(r.taskQueue, acts);
+    const workerA = await makeWorker(r.taskQueue, activities);
     const runA = workerA.run();
     const handle = await start(r);
     await waitFor(() => namesOf(calls).includes('awaitBuild'), 'build running on worker A');
@@ -318,7 +318,7 @@ describe('ephemeral build', () => {
     await runA;
 
     buildMayFinish = true;
-    const workerB = await makeWorker(r.taskQueue, acts);
+    const workerB = await makeWorker(r.taskQueue, activities);
     const result = await workerB.runUntil(async () => {
       await approveWhenWaiting(handle);
       return handle.result();
@@ -525,7 +525,7 @@ describe('progressive delivery', () => {
     const calls: Call[] = [];
     const r = newRelease();
     let rollbackMayFinish = false;
-    const acts = fakeActivities(calls, {
+    const activities = fakeActivities(calls, {
       watchHealth: async () => {
         throw ApplicationFailure.nonRetryable('unhealthy', 'Unhealthy');
       },
@@ -534,7 +534,7 @@ describe('progressive delivery', () => {
       },
     });
 
-    const workerA = await makeWorker(r.taskQueue, acts);
+    const workerA = await makeWorker(r.taskQueue, activities);
     const runA = workerA.run();
     const handle = await start(r);
     await approveWhenWaiting(handle);
@@ -543,7 +543,7 @@ describe('progressive delivery', () => {
     await runA;
 
     rollbackMayFinish = true;
-    const workerB = await makeWorker(r.taskQueue, acts);
+    const workerB = await makeWorker(r.taskQueue, activities);
     const [err, state] = await workerB.runUntil(
       async () => [await failureOf(handle), await handle.query(releaseStateQuery)] as const,
     );
@@ -560,13 +560,13 @@ describe('durability and fix forward', () => {
     const calls: Call[] = [];
     const r = newRelease();
     let checksMayRun = false;
-    const acts = fakeActivities(calls, {
+    const activities = fakeActivities(calls, {
       runChecks: async () => {
         if (!checksMayRun) return hangUntilCancelled();
         return [{ name: 'health', passed: true, detail: '200' }];
       },
     });
-    const workerA = await makeWorker(r.taskQueue, acts);
+    const workerA = await makeWorker(r.taskQueue, activities);
     const runA = workerA.run();
     const handle = await start(r);
     await waitFor(() => namesOf(calls).includes('runChecks'), 'staging checks running on worker A');
@@ -574,7 +574,7 @@ describe('durability and fix forward', () => {
     await runA;
 
     checksMayRun = true;
-    const workerB = await makeWorker(r.taskQueue, acts);
+    const workerB = await makeWorker(r.taskQueue, activities);
     const result = await workerB.runUntil(async () => {
       await approveWhenWaiting(handle);
       return handle.result();
