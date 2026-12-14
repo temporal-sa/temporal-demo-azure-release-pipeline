@@ -38,12 +38,6 @@ npm run lint
 npm test
 ```
 
-### Generic-content check
-
-The repo must not contain customer or participant names. `scripts/check-generic.sh` fails if any term
-from a local, git-ignored `.generic-terms` file appears in the repo. Copy `.generic-terms.example` to
-`.generic-terms` and fill it in. In CI the list comes from the `GENERIC_TERMS` repository secret.
-
 All `@temporalio/*` packages are pinned to exactly `1.27.0`.
 
 ## Azure setup

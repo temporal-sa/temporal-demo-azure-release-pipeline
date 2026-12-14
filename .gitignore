@@ -5,7 +5,6 @@ dist/
 .env
 .env.*
 !.env.example
-.generic-terms
 infra/.terraform/
 infra/*.tfstate*
 infra/terraform.tfvars
