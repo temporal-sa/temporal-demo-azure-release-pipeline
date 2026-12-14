@@ -13,7 +13,7 @@ async function main() {
   if (gitRef) process.env.BUILD_GIT_REF = gitRef;
   const cfg = loadAzureConfig();
   const credential = new DefaultAzureCredential();
-  const acts = createBuildActivities({
+  const activities = createBuildActivities({
     cfg,
     credential,
     aci: new ContainerInstanceManagementClient(credential, cfg.subscriptionId),
@@ -25,7 +25,7 @@ async function main() {
   const name = `build-try-${commitSha.slice(0, 7)}`;
   const started = Date.now();
   try {
-    await env.run(acts.createBuildServer, {
+    await env.run(activities.createBuildServer, {
       name,
       releaseId: `try-${commitSha}`,
       service: 'service',
@@ -33,12 +33,12 @@ async function main() {
       repoUrl: 'https://github.com/temporal-sa/temporal-demo-azure-release-pipeline',
     });
     console.log(`created ${name} in ${Math.round((Date.now() - started) / 1000)}s`);
-    const { logTail } = await env.run(acts.awaitBuild, {
+    const { logTail } = await env.run(activities.awaitBuild, {
       name,
       deadline: new Date(Date.now() + 15 * 60_000).toISOString(),
     });
     console.log('--- log tail ---\n' + logTail);
-    const ref = await env.run(acts.resolveDigest, { service: 'service', commitSha });
+    const ref = await env.run(activities.resolveDigest, { service: 'service', commitSha });
     console.log('image:', ref.imageRef);
   } catch (err) {
     console.error('BUILD ERROR:', err instanceof Error ? err.message : err);
@@ -46,7 +46,7 @@ async function main() {
     if (details?.[0]?.logTail) process.stderr.write(`--- log tail ---\n${details[0].logTail}\n`);
     process.exitCode = 1;
   } finally {
-    await env.run(acts.teardownBuildServer, { name });
+    await env.run(activities.teardownBuildServer, { name });
     console.log(`torn down ${name}; total ${Math.round((Date.now() - started) / 1000)}s`);
   }
 }
