@@ -36,7 +36,8 @@ export interface ReleaseActivities {
     commitSha: string;
     repoUrl: string;
   }): Promise<BuildServerRef>;
-  awaitBuild(input: { name: string }): Promise<{ logTail: string }>;
+  /** Fails non-retryably as BuildFailed once `deadline` (ISO time) passes. */
+  awaitBuild(input: { name: string; deadline: string }): Promise<{ logTail: string }>;
   resolveDigest(input: { service: string; commitSha: string }): Promise<ImageRef>;
   teardownBuildServer(input: { name: string }): Promise<void>;
 

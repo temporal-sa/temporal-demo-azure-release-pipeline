@@ -33,7 +33,10 @@ async function main() {
       repoUrl: 'https://github.com/temporal-sa/temporal-demo-azure-release-pipeline',
     });
     console.log(`created ${name} in ${Math.round((Date.now() - started) / 1000)}s`);
-    const { logTail } = await env.run(acts.awaitBuild, { name });
+    const { logTail } = await env.run(acts.awaitBuild, {
+      name,
+      deadline: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
     console.log('--- log tail ---\n' + logTail);
     const ref = await env.run(acts.resolveDigest, { service: 'service', commitSha });
     console.log('image:', ref.imageRef);

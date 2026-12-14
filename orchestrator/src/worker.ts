@@ -12,11 +12,12 @@ import { createBuildActivities } from './activities/build';
 import { createSupplyChainActivities } from './activities/supply-chain';
 import { createDeployActivities } from './activities/deploy';
 import type { ReleaseActivities } from './activities/contract';
+import { withHeartbeats } from './activities/heartbeat';
 
 export function createActivities(): ReleaseActivities {
   const cfg = loadAzureConfig();
   const credential = new DefaultAzureCredential();
-  return {
+  return withHeartbeats({
     ...createBuildActivities({
       cfg,
       credential,
@@ -24,7 +25,7 @@ export function createActivities(): ReleaseActivities {
     }),
     ...createSupplyChainActivities({ cfg, credential }),
     ...createDeployActivities({ cfg, apps: new ContainerAppsAPIClient(credential, cfg.subscriptionId) }),
-  };
+  });
 }
 
 async function main() {
