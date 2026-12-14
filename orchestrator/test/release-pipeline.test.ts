@@ -16,6 +16,8 @@ import {
 } from '../src/shared';
 import { approveReleaseUpdate, releaseStateQuery } from '../src/workflows/definitions';
 import { buildServerName, releasePipeline } from '../src/workflows/release-pipeline';
+import { createBuildActivities } from '../src/activities/build';
+import type { AzureConfig } from '../src/azure/config';
 import { fakeActivities, hangUntilCancelled, namesOf, type Call } from './fakes';
 import { findSecretsInHistory } from './history-secrets';
 
@@ -275,9 +277,24 @@ describe('ephemeral build', () => {
   it('treats a build that exceeds the timeout as failed and tears it down', async () => {
     const calls: Call[] = [];
     const r = newRelease({ buildTimeoutSeconds: 3 });
-    const worker = await makeWorker(r.taskQueue, fakeActivities(calls, { awaitBuild: hangUntilCancelled }));
+    // The real awaitBuild, polling a build server that never finishes.
+    const stuckAci = {
+      containerGroups: {
+        get: async () => ({
+          containers: [{ name: 'builder', instanceView: { currentState: { state: 'Running' } } }],
+        }),
+      },
+      containers: { listLogs: async () => ({ content: 'still building' }) },
+    };
+    const { awaitBuild } = createBuildActivities({
+      cfg: { buildResourceGroup: 'rg-build' } as AzureConfig,
+      credential: {} as never,
+      aci: stuckAci as never,
+      pollIntervalMs: 200,
+    });
+    const worker = await makeWorker(r.taskQueue, fakeActivities(calls, { awaitBuild }));
     const err = await worker.runUntil(async () => failureOf(await start(r)));
-    assert.match(String(err.cause?.message), /Release failed at build/);
+    assert.match(String(err.cause?.message), /Release failed at build: Build timed out/);
     assert.equal(namesOf(calls).at(-1), 'teardownBuildServer');
     assert.equal(namesOf(calls).filter((n) => n === 'createBuildServer').length, 1);
   });

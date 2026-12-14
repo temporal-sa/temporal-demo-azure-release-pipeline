@@ -61,9 +61,17 @@ export function createBuildActivities(deps: BuildDeps): BuildActivities {
       return { name: input.name };
     },
 
-    async awaitBuild({ name }) {
+    async awaitBuild({ name, deadline }) {
       const ctx = Context.current();
+      const deadlineMs = Date.parse(deadline);
       for (;;) {
+        if (Date.now() > deadlineMs) {
+          throw ApplicationFailure.nonRetryable(
+            `Build timed out (deadline ${deadline})`,
+            ErrorTypes.BuildFailed,
+            { logTail: await logTail(name) },
+          );
+        }
         const group = await getContainerGroup(aci, rg, name);
         if (!group) {
           throw ApplicationFailure.nonRetryable(`Build server ${name} disappeared`, ErrorTypes.BuildFailed);

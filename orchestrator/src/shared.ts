@@ -49,7 +49,7 @@ export interface ReleaseConfig {
   healthFailureThreshold: number;
   /** How long to wait for an approval decision, e.g. "24 hours" or "45 seconds". */
   approvalTimeout: string;
-  /** Upper bound for the whole build, including retries after worker loss. */
+  /** Upper bound for the whole build, including retries after worker loss (enforced by awaitBuild). */
   buildTimeoutSeconds: number;
   /** Lowest vulnerability severity that fails the release. */
   scanSeverity: 'CRITICAL' | 'HIGH';
