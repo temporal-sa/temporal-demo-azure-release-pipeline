@@ -58,6 +58,17 @@ export interface TrivySummary {
   ids: string[];
 }
 
+/**
+ * Trivy's `--severity` is an exact list, not a threshold: `HIGH` alone would miss CRITICAL findings.
+ * A threshold therefore expands to itself plus every severity above it.
+ */
+const SEVERITIES_AT_OR_ABOVE = { CRITICAL: ['CRITICAL'], HIGH: ['HIGH', 'CRITICAL'] } as const;
+
+/** The value for `trivy --severity` that fails on `threshold` and anything more severe. */
+export function trivySeverityFlag(threshold: 'CRITICAL' | 'HIGH'): string {
+  return SEVERITIES_AT_OR_ABOVE[threshold].join(',');
+}
+
 /** Summarize vulnerabilities from `trivy image --format json` output. */
 export function summarizeTrivy(json: string): TrivySummary {
   const report = JSON.parse(json) as { Results?: { Vulnerabilities?: { VulnerabilityID: string }[] }[] };

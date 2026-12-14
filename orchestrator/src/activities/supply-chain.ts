@@ -6,7 +6,7 @@ import type { AzureConfig } from '../azure/config';
 import { ErrorTypes } from '../shared';
 import type { ReleaseActivities } from './contract';
 import { ACR_TOKEN_USERNAME, mintAcrRefreshToken } from '../azure/registry';
-import { runTool, summarizeTrivy, tail } from '../azure/tools';
+import { runTool, summarizeTrivy, tail, trivySeverityFlag } from '../azure/tools';
 
 export interface SupplyChainDeps {
   cfg: AzureConfig;
@@ -33,21 +33,23 @@ export function createSupplyChainActivities(deps: SupplyChainDeps): SupplyChainA
     async scanImage({ imageRef, severity }) {
       assertDigestRef(imageRef);
       const signal = Context.current().cancellationSignal;
+      const levels = trivySeverityFlag(severity);
+      const label = levels.split(',').join(' or ');
       const r = await runTool(
         'trivy',
-        ['image', '--quiet', '--format', 'json', '--severity', severity, '--exit-code', '1', imageRef],
+        ['image', '--quiet', '--format', 'json', '--severity', levels, '--exit-code', '1', imageRef],
         await registryEnv('TRIVY'),
         signal,
       );
       if (r.exitCode === 0) {
         const s = summarizeTrivy(r.stdout);
-        return { summary: `No ${severity} vulnerabilities (${s.total} at that severity)` };
+        return { summary: `No ${label} vulnerabilities (${s.total} at that severity)` };
       }
       if (r.exitCode === 1) {
         const s = summarizeTrivy(r.stdout);
         const shown = s.ids.slice(0, 5).join(', ');
         throw ApplicationFailure.nonRetryable(
-          `Vulnerability gate: ${s.total} ${severity} finding(s): ${shown}${s.ids.length > 5 ? ', ...' : ''}`,
+          `Vulnerability gate: ${s.total} ${label} finding(s): ${shown}${s.ids.length > 5 ? ', ...' : ''}`,
           ErrorTypes.VulnerabilityGateFailed,
           s,
         );
