@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeTrivy, tail } from '../src/azure/tools';
+import { summarizeTrivy, tail, trivySeverityFlag } from '../src/azure/tools';
+
+test('a HIGH threshold also fails on CRITICAL findings', () => {
+  assert.equal(trivySeverityFlag('CRITICAL'), 'CRITICAL');
+  assert.equal(trivySeverityFlag('HIGH'), 'HIGH,CRITICAL');
+});
 
 test('trivy summary counts and de-duplicates findings', () => {
   const json = JSON.stringify({
