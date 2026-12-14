@@ -60,7 +60,7 @@ export function createDeployActivities(deps: DeployDeps): DeployActivities {
     body: Pick<ContainerApp, 'template' | 'configuration'>,
     current: ContainerApp,
   ) {
-    await apps.containerApps.beginUpdateAndWait(rg, name, { location: current.location, ...body });
+    await apps.containerApps.update(rg, name, { location: current.location, ...body });
   }
 
   async function deployRevision(app: 'staging' | 'prod', imageRef: string, shortSha: string) {
