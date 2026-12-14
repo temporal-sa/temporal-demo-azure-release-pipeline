@@ -17,6 +17,7 @@ import {
   ApprovalDecisionInput,
   DEFAULT_CONFIG,
   ErrorTypes,
+  ReleaseConfig,
   ReleaseInput,
   ReleaseOutcome,
   ReleaseResult,
@@ -69,13 +70,8 @@ function nowIso(): string {
   return new Date(Date.now()).toISOString();
 }
 
-// --- Workflow --------------------------------------------------------------------------------------
-
-export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResult> {
-  const config = { ...DEFAULT_CONFIG, ...input.config };
-  const sha = shortSha(input.commitSha);
-
-  const state: ReleaseState = {
+function initialState(input: ReleaseInput): ReleaseState {
+  return {
     releaseId: workflowInfo().workflowId,
     service: input.service,
     commitSha: input.commitSha,
@@ -87,45 +83,93 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
     approval: { awaiting: false },
     prod: { weight: 0 },
   };
+}
 
-  let decision: ApprovalDecisionInput | undefined;
+// --- Workflow --------------------------------------------------------------------------------------
 
-  setHandler(releaseStateQuery, () => state);
-  setHandler(
-    approveReleaseUpdate,
-    (d) => {
-      decision = d;
-      state.approval.reviewer = d.reviewer;
-      state.approval.decision = d.decision;
-      state.approval.reason = d.reason;
-      state.approval.awaiting = false;
-      return state.approval;
-    },
-    {
-      // Validators are read-only: a rejected update never reaches history as a decision.
-      validator: (d) => {
-        if (!state.approval.awaiting || decision !== undefined) {
-          throw new Error(`Release is not awaiting approval (current stage: ${state.stage})`);
-        }
-        if (!d?.reviewer?.trim()) throw new Error('A reviewer is required');
-        if (d.decision !== 'approve' && d.decision !== 'reject') {
-          throw new Error('Decision must be "approve" or "reject"');
-        }
-        if (d.reviewer.trim().toLowerCase() === input.author.trim().toLowerCase()) {
-          throw new Error(`Self-approval is not allowed: ${d.reviewer} authored this change`);
-        }
+export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResult> {
+  return new Release(input).run();
+}
+
+type ApprovalResult = 'approved' | 'rejected' | 'expired';
+
+/** One release. Holds the queryable state; each step of the pipeline is a method. */
+class Release {
+  private readonly config: ReleaseConfig;
+  private readonly sha: string;
+  private readonly state: ReleaseState;
+  private decision: ApprovalDecisionInput | undefined;
+
+  constructor(private readonly input: ReleaseInput) {
+    this.config = { ...DEFAULT_CONFIG, ...input.config };
+    this.sha = shortSha(input.commitSha);
+    this.state = initialState(input);
+    // Handlers are registered before the first await, so no query or update is missed.
+    this.registerHandlers();
+  }
+
+  async run(): Promise<ReleaseResult> {
+    upsertSearchAttributes([
+      { key: SA_SERVICE, value: this.input.service },
+      { key: SA_COMMIT, value: this.input.commitSha },
+      { key: SA_STAGE, value: 'build' },
+      { key: SA_AWAITING_APPROVAL, value: false },
+    ]);
+
+    try {
+      const imageRef = await this.build();
+      await this.supplyChain(imageRef);
+      await this.staging(imageRef);
+
+      const approval = await this.approval();
+      if (approval !== 'approved') return this.finishWithoutApproval(approval);
+
+      await this.stage('verify-prod', () => activities.verifyImage({ imageRef }));
+      await this.stage('prod-rollout', () => this.rollOutToProd(imageRef));
+      return this.finish({ status: 'succeeded' });
+    } catch (err) {
+      throw this.fail(err);
+    }
+  }
+
+  // --- Handlers -------------------------------------------------------------------------------------
+
+  private registerHandlers(): void {
+    const { state } = this;
+    setHandler(releaseStateQuery, () => state);
+    setHandler(
+      approveReleaseUpdate,
+      (d) => {
+        this.decision = d;
+        state.approval.reviewer = d.reviewer;
+        state.approval.decision = d.decision;
+        state.approval.reason = d.reason;
+        state.approval.awaiting = false;
+        return state.approval;
       },
-    },
-  );
+      {
+        // Validators are read-only: a rejected update never reaches history as a decision.
+        validator: (d) => {
+          if (!state.approval.awaiting || this.decision !== undefined) {
+            throw new Error(`Release is not awaiting approval (current stage: ${state.stage})`);
+          }
+          if (!d?.reviewer?.trim()) throw new Error('A reviewer is required');
+          if (d.decision !== 'approve' && d.decision !== 'reject') {
+            throw new Error('Decision must be "approve" or "reject"');
+          }
+          if (d.reviewer.trim().toLowerCase() === this.input.author.trim().toLowerCase()) {
+            throw new Error(`Self-approval is not allowed: ${d.reviewer} authored this change`);
+          }
+        },
+      },
+    );
+  }
 
-  upsertSearchAttributes([
-    { key: SA_SERVICE, value: input.service },
-    { key: SA_COMMIT, value: input.commitSha },
-    { key: SA_STAGE, value: 'build' },
-    { key: SA_AWAITING_APPROVAL, value: false },
-  ]);
+  // --- Stage bookkeeping ----------------------------------------------------------------------------
 
-  async function stage<T>(name: StageName, fn: () => Promise<T>): Promise<T> {
+  /** Runs one stage, recording its status and timings and updating the stage search attribute. */
+  private async stage<T>(name: StageName, fn: () => Promise<T>): Promise<T> {
+    const { state } = this;
     state.stage = name;
     state.stages[name] = { status: 'running', startedAt: nowIso() };
     upsertSearchAttributes([{ key: SA_STAGE, value: name }]);
@@ -145,7 +189,8 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
     }
   }
 
-  function finish(outcome: ReleaseOutcome): ReleaseResult {
+  private finish(outcome: ReleaseOutcome): ReleaseResult {
+    const { state } = this;
     state.outcome = outcome;
     state.stage = 'done';
     for (const s of STAGES) if (state.stages[s].status === 'pending') state.stages[s].status = 'skipped';
@@ -156,13 +201,34 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
     return { outcome, imageRef: state.imageRef, prodRevision: state.prod.newRevision };
   }
 
-  try {
-    // 1. Build on an ephemeral server, which is always torn down as soon as the build ends.
+  /** Records a cancelled or failed release and returns the error the workflow should throw. */
+  private fail(err: unknown): unknown {
+    const failedStage = this.state.stage === 'done' ? undefined : this.state.stage;
+    if (isCancellation(err)) {
+      this.finish({ status: 'cancelled', stage: failedStage, reason: 'Release cancelled' });
+      return err;
+    }
+    const reason = failureReason(err);
+    this.finish({ status: 'failed', stage: failedStage, reason });
+    log.warn('Release failed', { stage: failedStage, reason });
+    return ApplicationFailure.create({
+      type: ErrorTypes.ReleaseFailed,
+      message: `Release failed at ${failedStage}: ${reason}`,
+      details: [this.state.outcome],
+      cause: err instanceof Error ? err : undefined,
+    });
+  }
+
+  // --- 1. Build -------------------------------------------------------------------------------------
+
+  /** Builds on an ephemeral server, which is always torn down as soon as the build ends. */
+  private async build(): Promise<string> {
+    const { input, state } = this;
     const serverName = buildServerName(input.service, input.commitSha);
     state.build = { state: 'provisioning', serverName, startedAt: nowIso() };
     // Bounds the whole build, including new attempts after a lost worker; enforced by awaitBuild.
-    const buildDeadline = new Date(Date.now() + config.buildTimeoutSeconds * 1000).toISOString();
-    await stage('build', async () => {
+    const buildDeadline = new Date(Date.now() + this.config.buildTimeoutSeconds * 1000).toISOString();
+    await this.stage('build', async () => {
       try {
         await activities.createBuildServer({
           name: serverName,
@@ -184,28 +250,36 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
         await CancellationScope.nonCancellable(() => activities.teardownBuildServer({ name: serverName }));
       }
     });
-    const imageRef = state.imageRef!;
+    return state.imageRef!;
+  }
 
-    // 2. Supply chain: vulnerability gate, sign, verify before staging.
-    await stage('scan', async () => {
-      const { summary } = await activities.scanImage({ imageRef, severity: config.scanSeverity });
-      state.scanSummary = summary;
+  // --- 2. Supply chain ------------------------------------------------------------------------------
+
+  /** Vulnerability gate, sign, and verify before staging. */
+  private async supplyChain(imageRef: string): Promise<void> {
+    await this.stage('scan', async () => {
+      const { summary } = await activities.scanImage({ imageRef, severity: this.config.scanSeverity });
+      this.state.scanSummary = summary;
     });
-    await stage('sign', () => activities.signImage({ imageRef }));
-    await stage('verify-staging', () => activities.verifyImage({ imageRef }));
+    await this.stage('sign', () => activities.signImage({ imageRef }));
+    await this.stage('verify-staging', () => activities.verifyImage({ imageRef }));
+  }
 
-    // 3. Staging.
-    await stage('staging-deploy', async () => {
-      const { revisionName } = await activities.deployStaging({ imageRef, revisionSuffix: sha });
+  // --- 3. Staging -----------------------------------------------------------------------------------
+
+  private async staging(imageRef: string): Promise<void> {
+    const { staging } = this.state;
+    await this.stage('staging-deploy', async () => {
+      const { revisionName } = await activities.deployStaging({ imageRef, revisionSuffix: this.sha });
       const ready = await activities.awaitRevisionReady({ app: 'staging', revisionName });
-      state.staging.url = ready.appUrl;
+      staging.url = ready.appUrl;
       // Check the new revision directly: right after it's ready, the app URL can still route to the
       // previous revision for a few seconds.
-      state.staging.revisionUrl = `https://${ready.revisionFqdn}`;
+      staging.revisionUrl = `https://${ready.revisionFqdn}`;
     });
-    await stage('staging-checks', async () => {
-      const results = await activities.runChecks({ baseUrl: state.staging.revisionUrl! });
-      state.staging.checks = results;
+    await this.stage('staging-checks', async () => {
+      const results = await activities.runChecks({ baseUrl: staging.revisionUrl! });
+      staging.checks = results;
       const failed = results.filter((r) => !r.passed);
       if (failed.length > 0) {
         throw ApplicationFailure.create({
@@ -214,108 +288,103 @@ export async function releasePipeline(input: ReleaseInput): Promise<ReleaseResul
         });
       }
     });
+  }
 
-    // 4. Approval gate: a durable wait, cheap for hours or days.
-    const approved = await stage('approval', async () => {
-      const timeoutMs = msToNumber(config.approvalTimeout as Duration);
+  // --- 4. Approval ----------------------------------------------------------------------------------
+
+  /** A durable wait for a decision, cheap for hours or days. */
+  private async approval(): Promise<ApprovalResult> {
+    const { state } = this;
+    const result = await this.stage('approval', async (): Promise<ApprovalResult> => {
+      const timeoutMs = msToNumber(this.config.approvalTimeout as Duration);
       state.approval = { awaiting: true, deadline: new Date(Date.now() + timeoutMs).toISOString() };
       upsertSearchAttributes([{ key: SA_AWAITING_APPROVAL, value: true }]);
-      const decided = await condition(() => decision !== undefined, timeoutMs);
+      const decided = await condition(() => this.decision !== undefined, timeoutMs);
       state.approval.awaiting = false;
       upsertSearchAttributes([{ key: SA_AWAITING_APPROVAL, value: false }]);
-      if (!decided) return 'expired' as const;
-      return decision!.decision === 'approve' ? ('approved' as const) : ('rejected' as const);
+      if (!decided) return 'expired';
+      return this.decision!.decision === 'approve' ? 'approved' : 'rejected';
     });
-    if (approved === 'expired') {
+    if (result === 'approved') state.stages.approval.detail = `approved by ${this.decision!.reviewer}`;
+    return result;
+  }
+
+  private finishWithoutApproval(result: 'rejected' | 'expired'): ReleaseResult {
+    const { state } = this;
+    if (result === 'expired') {
       state.stages.approval.detail = 'expired without a decision';
-      return finish({ status: 'expired', stage: 'approval', reason: 'No decision before the deadline' });
+      return this.finish({ status: 'expired', stage: 'approval', reason: 'No decision before the deadline' });
     }
-    if (approved === 'rejected') {
-      state.stages.approval.detail = `rejected by ${decision!.reviewer}`;
-      return finish({
-        status: 'rejected',
-        stage: 'approval',
-        reason: decision!.reason ?? `Rejected by ${decision!.reviewer}`,
-      });
-    }
-    state.stages.approval.detail = `approved by ${decision!.reviewer}`;
-
-    // 5. Verify again, then roll out progressively with automatic rollback.
-    await stage('verify-prod', () => activities.verifyImage({ imageRef }));
-    await stage('prod-rollout', () => rollOutToProd(imageRef));
-
-    return finish({ status: 'succeeded' });
-  } catch (err) {
-    const failedStage = state.stage === 'done' ? undefined : state.stage;
-    if (isCancellation(err)) {
-      finish({ status: 'cancelled', stage: failedStage, reason: 'Release cancelled' });
-      throw err;
-    }
-    const reason = failureReason(err);
-    finish({ status: 'failed', stage: failedStage, reason });
-    log.warn('Release failed', { stage: failedStage, reason });
-    throw ApplicationFailure.create({
-      type: ErrorTypes.ReleaseFailed,
-      message: `Release failed at ${failedStage}: ${reason}`,
-      details: [state.outcome],
-      cause: err instanceof Error ? err : undefined,
+    const { reviewer, reason } = this.decision!;
+    state.stages.approval.detail = `rejected by ${reviewer}`;
+    return this.finish({
+      status: 'rejected',
+      stage: 'approval',
+      reason: reason ?? `Rejected by ${reviewer}`,
     });
   }
 
-  async function rollOutToProd(imageRef: string): Promise<void> {
+  // --- 5. Production --------------------------------------------------------------------------------
+
+  /** Progressive rollout with health watches; any failure rolls back to the previous revision. */
+  private async rollOutToProd(imageRef: string): Promise<void> {
+    const { prod } = this.state;
     const previous = await activities.getActiveProdRevision();
-    state.prod.previousRevision = previous?.revisionName;
+    prod.previousRevision = previous?.revisionName;
 
     try {
-      const { revisionName } = await activities.createProdRevision({ imageRef, revisionSuffix: sha });
-      state.prod.newRevision = revisionName;
+      const { revisionName } = await activities.createProdRevision({ imageRef, revisionSuffix: this.sha });
+      prod.newRevision = revisionName;
       const ready = await activities.awaitRevisionReady({ app: 'prod', revisionName });
-      state.prod.newRevisionFqdn = ready.revisionFqdn;
-      state.prod.url = ready.appUrl;
+      prod.newRevisionFqdn = ready.revisionFqdn;
+      prod.url = ready.appUrl;
 
       if (!previous) {
         // First release: nothing to shift from. Check health before sending it all the traffic.
-        await watchHealth(revisionName, ready.revisionFqdn, config.healthCheckIntervalSeconds * 3);
+        await this.watchHealth(revisionName, ready.revisionFqdn, this.config.healthCheckIntervalSeconds * 3);
         await activities.setTraffic({ weights: [{ revisionName, weight: 100 }] });
-        state.prod.weight = 100;
+        prod.weight = 100;
         return;
       }
 
-      for (const weight of config.trafficWeights) {
+      for (const weight of this.config.trafficWeights) {
         await activities.setTraffic({
           weights: [
             { revisionName, weight },
             { revisionName: previous.revisionName, weight: 100 - weight },
           ],
         });
-        state.prod.weight = weight;
-        if (weight < 100) await watchHealth(revisionName, ready.revisionFqdn, config.watchWindowSeconds);
+        prod.weight = weight;
+        if (weight < 100)
+          await this.watchHealth(revisionName, ready.revisionFqdn, this.config.watchWindowSeconds);
       }
       await activities.deactivateRevision({ revisionName: previous.revisionName });
     } catch (err) {
-      await CancellationScope.nonCancellable(() => rollback(previous?.revisionName));
+      await CancellationScope.nonCancellable(() => this.rollback(previous?.revisionName));
       throw err;
     }
   }
 
-  async function watchHealth(revisionName: string, fqdn: string, windowSeconds: number): Promise<void> {
-    state.prod.watchEndsAt = new Date(Date.now() + windowSeconds * 1000).toISOString();
+  private async watchHealth(revisionName: string, fqdn: string, windowSeconds: number): Promise<void> {
+    const { prod } = this.state;
+    prod.watchEndsAt = new Date(Date.now() + windowSeconds * 1000).toISOString();
     const result = await activities.watchHealth({
       revisionFqdn: fqdn,
       windowSeconds,
-      intervalSeconds: config.healthCheckIntervalSeconds,
-      failureThreshold: config.healthFailureThreshold,
+      intervalSeconds: this.config.healthCheckIntervalSeconds,
+      failureThreshold: this.config.healthFailureThreshold,
     });
-    state.prod.lastHealth = {
+    prod.lastHealth = {
       healthy: true,
       consecutiveFailures: result.consecutiveFailures,
       checks: result.checks,
     };
-    state.prod.watchEndsAt = undefined;
+    prod.watchEndsAt = undefined;
     log.info('Health watch passed', { revisionName, ...result });
   }
 
-  async function rollback(previousRevision: string | undefined): Promise<void> {
+  private async rollback(previousRevision: string | undefined): Promise<void> {
+    const { state } = this;
     const newRevision = state.prod.newRevision;
     state.prod.watchEndsAt = undefined;
     if (previousRevision) {
