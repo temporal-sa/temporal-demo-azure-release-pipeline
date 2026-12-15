@@ -177,6 +177,38 @@ export interface RevisionRef {
   appUrl: string;
 }
 
+export interface TeardownResult {
+  name: string;
+  /** already-gone: nothing to delete (a retry after a successful delete, or never created). */
+  result: 'deleted' | 'already-gone';
+}
+
+export interface SignResult {
+  imageRef: string;
+  /** Key Vault certificate used to sign (versionless ID). */
+  keyId: string;
+  signatureFormat: 'cose';
+  /** notation's own confirmation line. */
+  message: string;
+}
+
+export interface VerifyResult {
+  imageRef: string;
+  verified: true;
+  /** notation's own confirmation line. */
+  message: string;
+}
+
+export interface TrafficResult {
+  app: string;
+  traffic: { revisionName: string; weight: number }[];
+}
+
+export interface DeactivateResult {
+  revisionName: string;
+  result: 'deactivated' | 'not-found';
+}
+
 export interface HealthWatchResult {
   checks: number;
   failures: number;

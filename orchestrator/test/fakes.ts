@@ -15,10 +15,19 @@ export function fakeActivities(calls: Call[], overrides: Partial<ReleaseActiviti
       imageRef: 'registry.example/demo-service@sha256:abc123',
       digest: 'sha256:abc123',
     }),
-    teardownBuildServer: async () => undefined,
+    teardownBuildServer: async ({ name }) => ({ name, result: 'deleted' }),
     scanImage: async () => ({ summary: '0 critical, 0 high' }),
-    signImage: async () => undefined,
-    verifyImage: async () => undefined,
+    signImage: async ({ imageRef }) => ({
+      imageRef,
+      keyId: 'https://kv.example/certificates/release-signing',
+      signatureFormat: 'cose',
+      message: `Successfully signed ${imageRef}`,
+    }),
+    verifyImage: async ({ imageRef }) => ({
+      imageRef,
+      verified: true,
+      message: `Successfully verified signature for ${imageRef}`,
+    }),
     deployStaging: async ({ revisionSuffix }) => ({ revisionName: `staging--${revisionSuffix}` }),
     awaitRevisionReady: async ({ app, revisionName }) => ({
       revisionName,
@@ -31,9 +40,9 @@ export function fakeActivities(calls: Call[], overrides: Partial<ReleaseActiviti
     ],
     getActiveProdRevision: async () => ({ revisionName: 'prod--previous' }),
     createProdRevision: async ({ revisionSuffix }) => ({ revisionName: `prod--${revisionSuffix}` }),
-    setTraffic: async () => undefined,
+    setTraffic: async ({ weights }) => ({ app: 'prod', traffic: weights.filter((w) => w.weight > 0) }),
     watchHealth: async () => ({ checks: 4, failures: 0, consecutiveFailures: 0 }),
-    deactivateRevision: async () => undefined,
+    deactivateRevision: async ({ revisionName }) => ({ revisionName, result: 'deactivated' }),
   };
   const impl = { ...defaults, ...overrides };
   return Object.fromEntries(

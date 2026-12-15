@@ -3,7 +3,7 @@
 import { ApplicationFailure, Context, log } from '@temporalio/activity';
 import type { TokenCredential } from '@azure/identity';
 import type { AzureConfig } from '../azure/config';
-import { ErrorTypes, type ReleaseConfig } from '../shared';
+import { ErrorTypes, type ReleaseConfig, type SignResult, type VerifyResult } from '../shared';
 import { ACR_TOKEN_USERNAME, mintAcrRefreshToken } from '../azure/registry';
 import { runTool, summarizeTrivy, tail, trivySeverityFlag } from '../azure/tools';
 
@@ -60,7 +60,7 @@ export function createSupplyChainActivities(deps: SupplyChainDeps) {
       throw new Error(`trivy failed (exit ${r.exitCode}): ${tail(r.stderr)}`); // retryable (e.g. DB download)
     },
 
-    async signImage({ imageRef }: { imageRef: string }): Promise<void> {
+    async signImage({ imageRef }: { imageRef: string }): Promise<SignResult> {
       assertDigestRef(imageRef);
       const r = await runTool(
         'notation',
@@ -80,9 +80,15 @@ export function createSupplyChainActivities(deps: SupplyChainDeps) {
       );
       if (r.exitCode !== 0) throw new Error(`notation sign failed (exit ${r.exitCode}): ${tail(r.stderr)}`);
       log.info('Image signed', { imageRef });
+      return {
+        imageRef,
+        keyId: cfg.signingKeyId,
+        signatureFormat: 'cose',
+        message: tail(r.stdout, 1).trim() || 'signed',
+      };
     },
 
-    async verifyImage({ imageRef }: { imageRef: string }): Promise<void> {
+    async verifyImage({ imageRef }: { imageRef: string }): Promise<VerifyResult> {
       assertDigestRef(imageRef);
       const r = await runTool('notation', ['verify', imageRef], await registryEnv('NOTATION'));
       if (r.exitCode !== 0) {
@@ -91,6 +97,7 @@ export function createSupplyChainActivities(deps: SupplyChainDeps) {
           ErrorTypes.SignatureInvalid,
         );
       }
+      return { imageRef, verified: true, message: tail(r.stdout, 1).trim() || 'verified' };
     },
   };
 }

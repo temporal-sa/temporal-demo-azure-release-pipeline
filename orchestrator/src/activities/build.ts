@@ -4,7 +4,7 @@ import { Context, ApplicationFailure, log } from '@temporalio/activity';
 import type { TokenCredential } from '@azure/identity';
 import type { ContainerInstanceManagementClient } from '@azure/arm-containerinstance';
 import type { AzureConfig } from '../azure/config';
-import { ErrorTypes, type BuildServerRef, type ImageRef } from '../shared';
+import { ErrorTypes, type BuildServerRef, type ImageRef, type TeardownResult } from '../shared';
 import { dockerConfigJson, mintAcrRefreshToken, resolveTagDigest } from '../azure/registry';
 import {
   BUILD_CONTAINER,
@@ -98,12 +98,13 @@ export function createBuildActivities(deps: BuildDeps) {
       return { digest, imageRef: `${cfg.acrLoginServer}/${cfg.serviceRepository}@${digest}` };
     },
 
-    async teardownBuildServer({ name }: { name: string }): Promise<void> {
+    async teardownBuildServer({ name }: { name: string }): Promise<TeardownResult> {
       try {
         await aci.containerGroups.delete(rg, name);
         log.info('Build server deleted', { name });
+        return { name, result: 'deleted' };
       } catch (err) {
-        if (isNotFound(err)) return; // already gone counts as success
+        if (isNotFound(err)) return { name, result: 'already-gone' }; // counts as success
         throw err;
       }
     },
