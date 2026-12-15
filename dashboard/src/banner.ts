@@ -1,5 +1,5 @@
-// "Ship a banner change": runs the same scenario script a presenter would, so the release starts
-// from a real PR merge. One run at a time.
+// "Open a banner PR": runs the same scenario script a presenter would. The PR is left open, so the
+// presenter merges it on GitHub and the release starts from a real merge. One run at a time.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 
@@ -16,13 +16,13 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 export class BannerShipper {
   private run: BannerRun = { running: false };
 
-  constructor(private readonly command: string[] = ['scripts/scenario.sh', 'banner', '--merge']) {}
+  constructor(private readonly command: string[] = ['scripts/scenario.sh', 'banner']) {}
 
   status(): BannerRun {
     return this.run;
   }
 
-  /** Starts a run unless one is in progress. Resolves when the PR has been opened and merged. */
+  /** Starts a run unless one is in progress. Resolves when the PR has been opened. */
   ship(): Promise<BannerRun> {
     if (this.run.running) return Promise.resolve(this.run);
     this.run = { running: true, startedAt: new Date().toISOString() };

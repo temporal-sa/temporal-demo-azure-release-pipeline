@@ -149,21 +149,19 @@ function renderHeader() {
 function renderShip(run) {
   const btn = $('ship');
   btn.disabled = ui.busy || run.running;
-  btn.textContent = run.running ? 'Opening and merging the PR…' : 'Ship a banner change';
+  btn.textContent = run.running ? 'Opening the PR…' : 'Open a banner PR';
   const box = $('ship-status');
   if (run.running || run.ok === undefined || run.startedAt === ui.dismissed) {
     box.hidden = !run.running;
     box.className = 'notice';
-    box.textContent = run.running
-      ? 'Opening a PR that sets the banner to the current time, then merging it…'
-      : '';
+    box.textContent = run.running ? 'Opening a PR that sets the banner to the current time…' : '';
     return;
   }
   box.hidden = false;
   box.className = `notice ${run.ok ? '' : 'bad'}`;
   box.innerHTML = run.ok
-    ? `Merged ${link(run.prUrl, run.prUrl || 'the PR')}. The release starts from the push to main. <a href="#" data-dismiss>dismiss</a>`
-    : `Couldn't ship the banner change. <a href="#" data-dismiss>dismiss</a><pre>${esc(run.output)}</pre>`;
+    ? `Opened ${link(run.prUrl, run.prUrl || 'the PR')}. Merge it on GitHub to start a release. <a href="#" data-dismiss>dismiss</a>`
+    : `Couldn't open the banner PR. <a href="#" data-dismiss>dismiss</a><pre>${esc(run.output)}</pre>`;
 }
 
 function statusTag(r) {
@@ -184,7 +182,7 @@ function renderList() {
       <div class="muted">${esc(ago(r.startTime))}</div></li>`;
   });
   $('releases').innerHTML =
-    items.join('') || '<li class="muted">No releases yet. Ship a banner change to start one.</li>';
+    items.join('') || '<li class="muted">No releases yet. Open a banner PR and merge it to start one.</li>';
 }
 
 // --- Detail --------------------------------------------------------------------------------------
