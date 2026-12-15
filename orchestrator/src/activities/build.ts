@@ -57,7 +57,7 @@ export function createBuildActivities(deps: BuildDeps) {
       }
       const refreshToken = await mintAcrRefreshToken(credential, cfg.acrLoginServer);
       const group = buildContainerGroup(cfg, input, dockerConfigJson(cfg.acrLoginServer, refreshToken));
-      await aci.containerGroups.beginCreateOrUpdateAndWait(rg, input.name, group);
+      await aci.containerGroups.createOrUpdate(rg, input.name, group);
       log.info('Build server created', { name: input.name });
       return { name: input.name };
     },
@@ -100,7 +100,7 @@ export function createBuildActivities(deps: BuildDeps) {
 
     async teardownBuildServer({ name }: { name: string }): Promise<void> {
       try {
-        await aci.containerGroups.beginDeleteAndWait(rg, name);
+        await aci.containerGroups.delete(rg, name);
         log.info('Build server deleted', { name });
       } catch (err) {
         if (isNotFound(err)) return; // already gone counts as success
