@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Release pipeline</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Release pipeline</h1>
+      <div id="worker" class="pill">worker: …</div>
+      <div id="builds" class="pill">build servers: …</div>
+      <nav id="links"></nav>
+      <div class="spacer"></div>
+      <button id="ship" type="button">Ship a banner change</button>
+    </header>
+    <div id="ship-status" class="notice" hidden></div>
+    <main>
+      <aside>
+        <h2>Releases</h2>
+        <ul id="releases"></ul>
+      </aside>
+      <section id="detail"><p class="muted">No release selected.</p></section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

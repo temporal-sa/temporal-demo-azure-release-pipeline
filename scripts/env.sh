@@ -15,5 +15,7 @@ export KEY_VAULT_NAME="$(_out key_vault_name)"
 export SIGNING_KEY_ID="$(_out signing_key_id)"
 export STAGING_APP="$(_out staging_app)"
 export PROD_APP="$(_out prod_app)"
+export STAGING_URL="$(_out staging_url)"
+export PROD_URL="$(_out prod_url)"
 unset -f _out; unset _tf_json _repo_root
 echo "Azure env loaded: $CORE_RESOURCE_GROUP / $ACR_LOGIN_SERVER / $STAGING_APP / $PROD_APP"

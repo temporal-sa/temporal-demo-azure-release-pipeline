@@ -3,9 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "typecheck": "tsc -p . --noEmit"
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@temporalio/client": "1.27.0"
+    "@azure/arm-appcontainers": "4.0.0",
+    "@azure/arm-containerinstance": "10.0.0",
+    "@azure/identity": "4.14.1",
+    "@temporalio/client": "1.27.0",
+    "@temporalio/common": "1.27.0"
+  },
+  "devDependencies": {
+    "@temporalio/testing": "1.27.0",
+    "@temporalio/worker": "1.27.0",
+    "tsx": "^4.23.15"
   }
 }
