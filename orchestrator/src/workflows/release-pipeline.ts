@@ -178,9 +178,7 @@ class Release {
           if (d.decision !== 'approve' && d.decision !== 'reject') {
             throw new Error('Decision must be "approve" or "reject"');
           }
-          if (d.reviewer.trim().toLowerCase() === this.input.author.trim().toLowerCase()) {
-            throw new Error(`Self-approval is not allowed: ${d.reviewer} authored this change`);
-          }
+          // The author may approve their own change: this is a demo, usually run by one person.
         },
       },
     );

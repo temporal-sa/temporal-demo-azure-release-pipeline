@@ -399,7 +399,7 @@ describe('supply chain and staging', () => {
 });
 
 describe('approval gate', () => {
-  it('is searchable and queryable while waiting, and refuses self-approval', async () => {
+  it('is searchable and queryable while waiting, refuses invalid decisions, and lets the author approve', async () => {
     const calls: Call[] = [];
     const r = newRelease();
     const worker = await makeWorker(r.taskQueue, fakeActivities(calls));
@@ -421,20 +421,21 @@ describe('approval gate', () => {
       assert.ok(!namesOf(calls).includes('createProdRevision'), 'prod untouched while waiting');
 
       await assert.rejects(
-        handle.executeUpdate(approveReleaseUpdate, { args: [{ reviewer: 'Alice', decision: 'approve' }] }),
+        handle.executeUpdate(approveReleaseUpdate, { args: [{ reviewer: ' ', decision: 'approve' }] }),
         (e: unknown) =>
-          e instanceof WorkflowUpdateFailedError && /Self-approval/.test(String(e.cause?.message)),
+          e instanceof WorkflowUpdateFailedError && /reviewer is required/.test(String(e.cause?.message)),
       );
       assert.equal((await handle.query(releaseStateQuery)).approval.awaiting, true, 'still waiting');
 
+      // Self-approval is allowed (a single presenter runs the demo).
       const approval = await handle.executeUpdate(approveReleaseUpdate, {
-        args: [{ reviewer: 'bob', decision: 'approve' }],
+        args: [{ reviewer: 'alice', decision: 'approve' }],
       });
-      assert.equal(approval.reviewer, 'bob');
+      assert.equal(approval.reviewer, 'alice');
       assert.equal((await handle.result()).outcome.status, 'succeeded');
     });
 
-    // The refused self-approval never reached history as an accepted update.
+    // The refused decision never reached history as an accepted update.
     const history = await env.client.workflow.getHandle(r.id).fetchHistory();
     const accepted = history.events!.filter((e) => e.workflowExecutionUpdateAcceptedEventAttributes);
     assert.equal(accepted.length, 1);

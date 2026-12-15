@@ -90,7 +90,7 @@ test('with no worker, the view falls back to the server record and marks the wor
   await env.client.workflow.getHandle(r.id).terminate('test done');
 });
 
-test('with a worker: live state, approval validator errors, then a cached view once closed', async () => {
+test('with a worker: live state, approval validator errors, self-approval, then a cached view once closed', async () => {
   const r = release();
   const handle = await start(r);
   const releases = new Releases(env.client, { queryTimeoutMs: 2000 });
@@ -110,11 +110,12 @@ test('with a worker: live state, approval validator errors, then a cached view o
       'listed as awaiting',
     );
 
-    const self = await releases.decide(r.id, { reviewer: 'alice', decision: 'approve' });
-    assert.deepEqual(self, { ok: false, error: 'Self-approval is not allowed: alice authored this change' });
+    const invalid = await releases.decide(r.id, { reviewer: '', decision: 'approve' });
+    assert.deepEqual(invalid, { ok: false, error: 'A reviewer is required' });
     assert.equal((await releases.get(r.id)).state?.approval.awaiting, true, 'still waiting');
 
-    assert.deepEqual(await releases.decide(r.id, { reviewer: 'bob', decision: 'approve' }), { ok: true });
+    // The author can approve their own release.
+    assert.deepEqual(await releases.decide(r.id, { reviewer: 'alice', decision: 'approve' }), { ok: true });
     await handle.result();
     assert.equal((await releases.get(r.id)).outcome?.status, 'succeeded'); // caches the closed state
   });

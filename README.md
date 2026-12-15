@@ -100,7 +100,9 @@ temporal workflow update execute -w <workflow-id> --name approveRelease \
   --input '{"reviewer":"<login>","decision":"approve","reason":"looks good"}'
 ```
 
-The validator refuses approval by the change's author, so that call returns an error and the release keeps waiting.
+The validator refuses a decision without a reviewer, or one sent when the release isn't waiting for approval; the call
+returns the error and the release keeps waiting. The change's author may approve it (the demo is usually run by one
+person).
 
 ### Dashboard
 
@@ -110,7 +112,7 @@ The validator refuses approval by the change's author, so that call returns an e
 - **worker online/OFFLINE**: the stages come from the worker's `releaseState` query. When no worker answers within 2s
   the page says so and keeps showing progress from the Temporal service's own record (the `ReleaseStage` search
   attribute and the step waiting for a worker), which is the kill-the-worker beat
-- an approval card with Approve/Reject as a named reviewer; validator errors (such as self-approval) are shown
+- an approval card with Approve/Reject as a named reviewer; validator errors (such as a missing reviewer) are shown
 - prod's live traffic split and the number of build servers that exist right now, read from Azure with your `az login`
 - **Ship a banner change**: runs `scripts/scenario.sh banner --merge`, which opens and merges a PR that sets the banner
   to the current time, so a new release starts from the merge. It needs `gh auth login`.
