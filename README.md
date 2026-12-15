@@ -78,6 +78,7 @@ Three foreground processes, one terminal each:
 scripts/temporal.sh start     # local Temporal server; Web UI at http://localhost:8233
 scripts/worker.sh start       # the release worker; Ctrl-C (or scripts/worker.sh stop) kills it
 scripts/runner.sh start       # the self-hosted Actions runner that starts a release per merge
+scripts/dashboard.sh          # optional: the presenter dashboard at http://localhost:4000 (or npm run dashboard)
 ```
 
 Register the runner once with `scripts/runner.sh setup` (needs `gh auth login` with admin on the repo). Because the
@@ -100,6 +101,22 @@ temporal workflow update execute -w <workflow-id> --name approveRelease \
 ```
 
 The validator refuses approval by the change's author, so that call returns an error and the release keeps waiting.
+
+### Dashboard
+
+`scripts/dashboard.sh` serves a local page (bound to localhost) for presenting:
+
+- the recent releases and, for the selected one, its stages with timings, links to the Temporal UI, staging and prod
+- **worker online/OFFLINE**: the stages come from the worker's `releaseState` query. When no worker answers within 2s
+  the page says so and keeps showing progress from the Temporal service's own record (the `ReleaseStage` search
+  attribute and the step waiting for a worker), which is the kill-the-worker beat
+- an approval card with Approve/Reject as a named reviewer; validator errors (such as self-approval) are shown
+- prod's live traffic split and the number of build servers that exist right now, read from Azure with your `az login`
+- **Ship a banner change**: runs `scripts/scenario.sh banner --merge`, which opens and merges a PR that sets the banner
+  to the current time, so a new release starts from the merge. It needs `gh auth login`.
+
+It reads the same `.env` as the worker. `DASHBOARD_PORT` changes the port and `TEMPORAL_UI_URL` the Temporal UI
+links. Without Terraform outputs it still runs, without the Azure panels.
 
 ### Checking the Azure activities by hand
 
