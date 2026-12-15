@@ -43,8 +43,10 @@ async function main() {
     try {
       if (req.method === 'GET' && STATIC[url.pathname]) {
         const [file, type] = STATIC[url.pathname];
+        // Read before sending headers, so a failed read can still become a 500.
+        const body = await readFile(path.join(PUBLIC_DIR, file));
         res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
-        return res.end(await readFile(path.join(PUBLIC_DIR, file)));
+        return res.end(body);
       }
       if (req.method === 'GET' && url.pathname === '/api/overview') {
         const [list, az] = await Promise.all([releases.list(), azure.snapshot()]);
@@ -89,6 +91,9 @@ async function main() {
 }
 
 function json(res: http.ServerResponse, status: number, body: unknown) {
+  // A response that has already started can't take an error status; end it instead of throwing,
+  // which would escape the request handler and stop the server.
+  if (res.headersSent) return void res.end();
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
 }
