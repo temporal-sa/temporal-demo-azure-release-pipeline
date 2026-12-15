@@ -112,8 +112,8 @@ The validator refuses approval by the change's author, so that call returns an e
   attribute and the step waiting for a worker), which is the kill-the-worker beat
 - an approval card with Approve/Reject as a named reviewer; validator errors (such as self-approval) are shown
 - prod's live traffic split and the number of build servers that exist right now, read from Azure with your `az login`
-- **Ship a banner change**: runs `scripts/scenario.sh banner --merge`, which opens and merges a PR that sets the banner
-  to the current time, so a new release starts from the merge. It needs `gh auth login`.
+- **Open a banner PR**: runs `scripts/scenario.sh banner`, which opens a PR that sets the banner to the current time,
+  and links to it. Merge it on GitHub to start a release. It needs `gh auth login`.
 
 It reads the same `.env` as the worker. `DASHBOARD_PORT` changes the port and `TEMPORAL_UI_URL` the Temporal UI
 links. Without Terraform outputs it still runs, without the Azure panels.
