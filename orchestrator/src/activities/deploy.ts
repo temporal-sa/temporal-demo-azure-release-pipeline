@@ -3,7 +3,14 @@
 import { Context, ApplicationFailure, log } from '@temporalio/activity';
 import type { ContainerAppsAPIClient, ContainerApp } from '@azure/arm-appcontainers';
 import type { AzureConfig } from '../azure/config';
-import { ErrorTypes, type CheckResult, type HealthWatchResult, type RevisionRef } from '../shared';
+import {
+  ErrorTypes,
+  type CheckResult,
+  type HealthWatchResult,
+  type RevisionRef,
+  type TrafficResult,
+  type DeactivateResult,
+} from '../shared';
 import {
   activeRevisionOf,
   pinnedTraffic,
@@ -149,7 +156,11 @@ export function createDeployActivities(deps: DeployDeps) {
       return { revisionName };
     },
 
-    async setTraffic({ weights }: { weights: { revisionName: string; weight: number }[] }): Promise<void> {
+    async setTraffic({
+      weights,
+    }: {
+      weights: { revisionName: string; weight: number }[];
+    }): Promise<TrafficResult> {
       const current = await apps.containerApps.get(rg, cfg.prodApp);
       const ingress = structuredClone(current.configuration!.ingress!);
       ingress.traffic = pinnedTraffic(weights);
@@ -159,6 +170,11 @@ export function createDeployActivities(deps: DeployDeps) {
         current,
       );
       log.info('Traffic set', { weights });
+      const traffic = (ingress.traffic ?? []).map((t) => ({
+        revisionName: t.revisionName!,
+        weight: t.weight ?? 0,
+      }));
+      return { app: cfg.prodApp, traffic };
     },
 
     async watchHealth({
@@ -206,12 +222,13 @@ export function createDeployActivities(deps: DeployDeps) {
       return { checks, failures, consecutiveFailures };
     },
 
-    async deactivateRevision({ revisionName }: { revisionName: string }): Promise<void> {
+    async deactivateRevision({ revisionName }: { revisionName: string }): Promise<DeactivateResult> {
       try {
         await apps.containerAppsRevisions.deactivateRevision(rg, cfg.prodApp, revisionName);
         log.info('Revision deactivated', { revisionName });
+        return { revisionName, result: 'deactivated' };
       } catch (err) {
-        if (isNotFound(err)) return;
+        if (isNotFound(err)) return { revisionName, result: 'not-found' };
         throw err;
       }
     },

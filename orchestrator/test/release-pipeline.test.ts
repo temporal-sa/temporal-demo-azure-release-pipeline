@@ -530,8 +530,9 @@ describe('progressive delivery', () => {
       watchHealth: async () => {
         throw ApplicationFailure.nonRetryable('unhealthy', 'Unhealthy');
       },
-      deactivateRevision: async () => {
+      deactivateRevision: async ({ revisionName }) => {
         if (!rollbackMayFinish) throw new Error('ARM throttled (429)');
+        return { revisionName, result: 'deactivated' };
       },
     });
 
