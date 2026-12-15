@@ -3,8 +3,7 @@
 import { Context, ApplicationFailure, log } from '@temporalio/activity';
 import type { ContainerAppsAPIClient, ContainerApp } from '@azure/arm-appcontainers';
 import type { AzureConfig } from '../azure/config';
-import { ErrorTypes, type CheckResult } from '../shared';
-import type { ReleaseActivities } from './contract';
+import { ErrorTypes, type CheckResult, type HealthWatchResult, type RevisionRef } from '../shared';
 import {
   activeRevisionOf,
   pinnedTraffic,
@@ -21,18 +20,6 @@ export interface DeployDeps {
   fetchFn?: typeof fetch;
 }
 
-type DeployActivities = Pick<
-  ReleaseActivities,
-  | 'deployStaging'
-  | 'awaitRevisionReady'
-  | 'runChecks'
-  | 'getActiveProdRevision'
-  | 'createProdRevision'
-  | 'setTraffic'
-  | 'watchHealth'
-  | 'deactivateRevision'
->;
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const isNotFound = (err: unknown) => (err as { statusCode?: number })?.statusCode === 404;
 
@@ -47,7 +34,7 @@ export const STAGING_CHECKS = [
   },
 ] as const;
 
-export function createDeployActivities(deps: DeployDeps): DeployActivities {
+export function createDeployActivities(deps: DeployDeps) {
   const { cfg, apps } = deps;
   const rg = cfg.coreResourceGroup;
   const pollIntervalMs = deps.pollIntervalMs ?? 5000;
@@ -73,14 +60,26 @@ export function createDeployActivities(deps: DeployDeps): DeployActivities {
   }
 
   return {
-    async deployStaging({ imageRef, revisionSuffix }) {
+    async deployStaging({
+      imageRef,
+      revisionSuffix,
+    }: {
+      imageRef: string;
+      revisionSuffix: string;
+    }): Promise<{ revisionName: string }> {
       const { current, revisionName, template } = await deployRevision('staging', imageRef, revisionSuffix);
       if (template) await patch(cfg.stagingApp, { template }, current);
       log.info('Staging revision deployed', { revisionName });
       return { revisionName };
     },
 
-    async awaitRevisionReady({ app, revisionName }) {
+    async awaitRevisionReady({
+      app,
+      revisionName,
+    }: {
+      app: 'staging' | 'prod';
+      revisionName: string;
+    }): Promise<RevisionRef> {
       const ctx = Context.current();
       const name = appName(app);
       for (;;) {
@@ -105,7 +104,7 @@ export function createDeployActivities(deps: DeployDeps): DeployActivities {
       }
     },
 
-    async runChecks({ baseUrl }) {
+    async runChecks({ baseUrl }: { baseUrl: string }): Promise<CheckResult[]> {
       const results: CheckResult[] = [];
       for (const check of STAGING_CHECKS) {
         // Connection errors throw and are retried by the activity retry policy.
@@ -121,13 +120,19 @@ export function createDeployActivities(deps: DeployDeps): DeployActivities {
       return results;
     },
 
-    async getActiveProdRevision() {
+    async getActiveProdRevision(): Promise<{ revisionName: string } | null> {
       const current = await apps.containerApps.get(rg, cfg.prodApp);
       const revisionName = activeRevisionOf(current);
       return revisionName ? { revisionName } : null;
     },
 
-    async createProdRevision({ imageRef, revisionSuffix }) {
+    async createProdRevision({
+      imageRef,
+      revisionSuffix,
+    }: {
+      imageRef: string;
+      revisionSuffix: string;
+    }): Promise<{ revisionName: string }> {
       const { current, revisionName, template } = await deployRevision('prod', imageRef, revisionSuffix);
       if (template) {
         // Pin traffic to whatever is serving now, so the new revision starts at 0%.
@@ -144,7 +149,7 @@ export function createDeployActivities(deps: DeployDeps): DeployActivities {
       return { revisionName };
     },
 
-    async setTraffic({ weights }) {
+    async setTraffic({ weights }: { weights: { revisionName: string; weight: number }[] }): Promise<void> {
       const current = await apps.containerApps.get(rg, cfg.prodApp);
       const ingress = structuredClone(current.configuration!.ingress!);
       ingress.traffic = pinnedTraffic(weights);
@@ -156,7 +161,17 @@ export function createDeployActivities(deps: DeployDeps): DeployActivities {
       log.info('Traffic set', { weights });
     },
 
-    async watchHealth({ revisionFqdn, windowSeconds, intervalSeconds, failureThreshold }) {
+    async watchHealth({
+      revisionFqdn,
+      windowSeconds,
+      intervalSeconds,
+      failureThreshold,
+    }: {
+      revisionFqdn: string;
+      windowSeconds: number;
+      intervalSeconds: number;
+      failureThreshold: number;
+    }): Promise<HealthWatchResult> {
       const ctx = Context.current();
       const deadline = Date.now() + windowSeconds * 1000;
       let checks = 0;
@@ -191,7 +206,7 @@ export function createDeployActivities(deps: DeployDeps): DeployActivities {
       return { checks, failures, consecutiveFailures };
     },
 
-    async deactivateRevision({ revisionName }) {
+    async deactivateRevision({ revisionName }: { revisionName: string }): Promise<void> {
       try {
         await apps.containerAppsRevisions.deactivateRevision(rg, cfg.prodApp, revisionName);
         log.info('Revision deactivated', { revisionName });

@@ -1,6 +1,6 @@
-// Test doubles for the activity contract. Each call is recorded so tests can assert on order and counts.
+// Test doubles for the release activities. Each call is recorded so tests can assert on order and counts.
 import { Context } from '@temporalio/activity';
-import type { ReleaseActivities } from '../src/activities/contract';
+import type { ReleaseActivities } from '../src/worker';
 
 export interface Call {
   name: keyof ReleaseActivities;

@@ -156,3 +156,29 @@ export const ErrorTypes = {
   Unhealthy: 'Unhealthy',
   ReleaseFailed: 'ReleaseFailed',
 } as const;
+
+// --- Activity results ------------------------------------------------------------------------------
+
+export interface BuildServerRef {
+  name: string;
+}
+
+export interface ImageRef {
+  /** Fully qualified, immutable reference: <registry>/<repo>@sha256:... */
+  imageRef: string;
+  digest: string;
+}
+
+export interface RevisionRef {
+  revisionName: string;
+  /** Revision-specific FQDN (not the app's load-balanced FQDN). */
+  revisionFqdn: string;
+  /** The app's public URL. */
+  appUrl: string;
+}
+
+export interface HealthWatchResult {
+  checks: number;
+  failures: number;
+  consecutiveFailures: number;
+}

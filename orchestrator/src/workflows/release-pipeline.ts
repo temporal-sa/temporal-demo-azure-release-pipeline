@@ -12,7 +12,7 @@ import {
 } from '@temporalio/workflow';
 import type { Duration, SearchAttributeUpdatePair } from '@temporalio/common';
 import { msToNumber } from '@temporalio/common/lib/time';
-import type { ReleaseActivities } from '../activities/contract';
+import type { ReleaseActivities } from '../worker';
 import {
   ApprovalDecisionInput,
   DEFAULT_CONFIG,
