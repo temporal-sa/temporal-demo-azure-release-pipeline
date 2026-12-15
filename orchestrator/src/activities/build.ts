@@ -4,8 +4,7 @@ import { Context, ApplicationFailure, log } from '@temporalio/activity';
 import type { TokenCredential } from '@azure/identity';
 import type { ContainerInstanceManagementClient } from '@azure/arm-containerinstance';
 import type { AzureConfig } from '../azure/config';
-import { ErrorTypes } from '../shared';
-import type { ReleaseActivities } from './contract';
+import { ErrorTypes, type BuildServerRef, type ImageRef } from '../shared';
 import { dockerConfigJson, mintAcrRefreshToken, resolveTagDigest } from '../azure/registry';
 import {
   BUILD_CONTAINER,
@@ -23,14 +22,9 @@ export interface BuildDeps {
   pollIntervalMs?: number;
 }
 
-type BuildActivities = Pick<
-  ReleaseActivities,
-  'createBuildServer' | 'awaitBuild' | 'resolveDigest' | 'teardownBuildServer'
->;
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function createBuildActivities(deps: BuildDeps): BuildActivities {
+export function createBuildActivities(deps: BuildDeps) {
   const { cfg, credential, aci } = deps;
   const pollIntervalMs = deps.pollIntervalMs ?? 5000;
   const rg = cfg.buildResourceGroup;
@@ -46,7 +40,14 @@ export function createBuildActivities(deps: BuildDeps): BuildActivities {
   }
 
   return {
-    async createBuildServer(input) {
+    async createBuildServer(input: {
+      /** Deterministic name chosen by the workflow, so retries and teardown target the same server. */
+      name: string;
+      releaseId: string;
+      service: string;
+      commitSha: string;
+      repoUrl: string;
+    }): Promise<BuildServerRef> {
       // Idempotent by name. If the group already exists (a retry, or a new worker after the old one
       // died), leave it alone: re-PUTting a running group would restart the build.
       const existing = await getContainerGroup(aci, rg, input.name);
@@ -61,7 +62,8 @@ export function createBuildActivities(deps: BuildDeps): BuildActivities {
       return { name: input.name };
     },
 
-    async awaitBuild({ name, deadline }) {
+    /** Fails non-retryably as BuildFailed once `deadline` (ISO time) passes. */
+    async awaitBuild({ name, deadline }: { name: string; deadline: string }): Promise<{ logTail: string }> {
       const ctx = Context.current();
       const deadlineMs = Date.parse(deadline);
       for (;;) {
@@ -91,12 +93,12 @@ export function createBuildActivities(deps: BuildDeps): BuildActivities {
       }
     },
 
-    async resolveDigest({ commitSha }) {
+    async resolveDigest({ commitSha }: { service: string; commitSha: string }): Promise<ImageRef> {
       const digest = await resolveTagDigest(credential, cfg.acrLoginServer, cfg.serviceRepository, commitSha);
       return { digest, imageRef: `${cfg.acrLoginServer}/${cfg.serviceRepository}@${digest}` };
     },
 
-    async teardownBuildServer({ name }) {
+    async teardownBuildServer({ name }: { name: string }): Promise<void> {
       try {
         await aci.containerGroups.beginDeleteAndWait(rg, name);
         log.info('Build server deleted', { name });

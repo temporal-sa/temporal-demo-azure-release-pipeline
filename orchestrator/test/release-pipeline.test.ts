@@ -4,7 +4,7 @@ import { ApplicationFailure } from '@temporalio/activity';
 import { WorkflowFailedError, WorkflowUpdateFailedError, type WorkflowHandle } from '@temporalio/client';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { bundleWorkflowCode, Worker, type WorkflowBundleWithSourceMap } from '@temporalio/worker';
-import type { ReleaseActivities } from '../src/activities/contract';
+import type { ReleaseActivities } from '../src/worker';
 import {
   SA_AWAITING_APPROVAL,
   SA_COMMIT,

@@ -11,10 +11,13 @@ import { assertToolsInstalled } from './azure/tools';
 import { createBuildActivities } from './activities/build';
 import { createSupplyChainActivities } from './activities/supply-chain';
 import { createDeployActivities } from './activities/deploy';
-import type { ReleaseActivities } from './activities/contract';
 import { withHeartbeats } from './activities/heartbeat';
 
-export function createActivities(): ReleaseActivities {
+/** The activities the workflow can call. Its type is derived from the implementations, so "go to
+ * definition" on an activity call in the workflow lands in the implementation. */
+export type ReleaseActivities = ReturnType<typeof createActivities>;
+
+export function createActivities() {
   const cfg = loadAzureConfig();
   const credential = new DefaultAzureCredential();
   return withHeartbeats({

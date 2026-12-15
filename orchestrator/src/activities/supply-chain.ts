@@ -3,8 +3,7 @@
 import { ApplicationFailure, Context, log } from '@temporalio/activity';
 import type { TokenCredential } from '@azure/identity';
 import type { AzureConfig } from '../azure/config';
-import { ErrorTypes } from '../shared';
-import type { ReleaseActivities } from './contract';
+import { ErrorTypes, type ReleaseConfig } from '../shared';
 import { ACR_TOKEN_USERNAME, mintAcrRefreshToken } from '../azure/registry';
 import { runTool, summarizeTrivy, tail, trivySeverityFlag } from '../azure/tools';
 
@@ -13,9 +12,7 @@ export interface SupplyChainDeps {
   credential: TokenCredential;
 }
 
-type SupplyChainActivities = Pick<ReleaseActivities, 'scanImage' | 'signImage' | 'verifyImage'>;
-
-export function createSupplyChainActivities(deps: SupplyChainDeps): SupplyChainActivities {
+export function createSupplyChainActivities(deps: SupplyChainDeps) {
   const { cfg, credential } = deps;
 
   async function registryEnv(prefix: 'TRIVY' | 'NOTATION'): Promise<Record<string, string>> {
@@ -30,7 +27,13 @@ export function createSupplyChainActivities(deps: SupplyChainDeps): SupplyChainA
   }
 
   return {
-    async scanImage({ imageRef, severity }) {
+    async scanImage({
+      imageRef,
+      severity,
+    }: {
+      imageRef: string;
+      severity: ReleaseConfig['scanSeverity'];
+    }): Promise<{ summary: string }> {
       assertDigestRef(imageRef);
       const signal = Context.current().cancellationSignal;
       const levels = trivySeverityFlag(severity);
@@ -57,7 +60,7 @@ export function createSupplyChainActivities(deps: SupplyChainDeps): SupplyChainA
       throw new Error(`trivy failed (exit ${r.exitCode}): ${tail(r.stderr)}`); // retryable (e.g. DB download)
     },
 
-    async signImage({ imageRef }) {
+    async signImage({ imageRef }: { imageRef: string }): Promise<void> {
       assertDigestRef(imageRef);
       const r = await runTool(
         'notation',
@@ -79,7 +82,7 @@ export function createSupplyChainActivities(deps: SupplyChainDeps): SupplyChainA
       log.info('Image signed', { imageRef });
     },
 
-    async verifyImage({ imageRef }) {
+    async verifyImage({ imageRef }: { imageRef: string }): Promise<void> {
       assertDigestRef(imageRef);
       const r = await runTool('notation', ['verify', imageRef], await registryEnv('NOTATION'));
       if (r.exitCode !== 0) {
