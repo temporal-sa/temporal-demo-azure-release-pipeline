@@ -266,16 +266,19 @@ function renderApproval(v) {
   if (ui.approvalKey !== key) {
     ui.approvalKey = key;
     ui.approvalError = '';
-    const reviewer = localStorage.getItem('reviewer') || '';
     box.innerHTML = `<div class="card"><h3>Approval</h3><div class="grid2">
       <div id="a-facts" class="facts"></div>
-      <div><label>Reviewer<input id="a-reviewer" value="${esc(reviewer)}" placeholder="your GitHub login" /></label>
+      <div><label>Reviewer<input id="a-reviewer" placeholder="your GitHub login" /></label>
       <label>Reason (optional)<input id="a-reason" placeholder="looks good" /></label>
       <div class="actions"><button class="primary" data-decision="approve" type="button">Approve</button>
       <button class="danger" data-decision="reject" type="button">Reject</button></div>
       <div id="a-error" class="error"></div></div></div></div>`;
   }
   const s = v.state;
+  // Default the reviewer to the change's author (self-approval is allowed in this demo). The author
+  // is known once a worker has answered, so fill it in then, unless the presenter has typed a name.
+  const input = $('a-reviewer');
+  if (s?.author && !input.value && !input.dataset.edited) input.value = s.author;
   $('a-facts').innerHTML = s
     ? `<span class="k">Author</span><span class="v">${esc(s.author)}</span>
        <span class="k">Image</span><span class="v mono">${esc(s.digest)}</span>
@@ -365,7 +368,6 @@ document.addEventListener('click', async (e) => {
   const decision = e.target.dataset?.decision;
   if (decision && ui.view) {
     const reviewer = $('a-reviewer').value.trim();
-    localStorage.setItem('reviewer', reviewer);
     document.querySelectorAll('[data-decision]').forEach((b) => (b.disabled = true));
     ui.approvalError = '';
     try {
@@ -382,6 +384,10 @@ document.addEventListener('click', async (e) => {
     document.querySelectorAll('[data-decision]').forEach((b) => (b.disabled = false));
     pollDetail();
   }
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'a-reviewer') e.target.dataset.edited = 'true';
 });
 
 $('ship').addEventListener('click', async () => {
